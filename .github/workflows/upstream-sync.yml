@@ -1,0 +1,251 @@
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPOSITORY: langchain-ai/open-swe
+  UPSTREAM_BRANCH: main
+  SYNC_BRANCH_PREFIX: automation/upstream-sync
+  BASELINE_FILE: .marundo/upstream-baseline
+  BASE_BRANCH: ${{ github.event.repository.default_branch }}
+
+jobs:
+  sync:
+    name: Prepare upstream sync proposal
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the Marundo fork
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Preserve the trusted reporting script
+        run: install -m 0755 scripts/upstream-divergence.sh "${RUNNER_TEMP}/upstream-divergence.sh"
+
+      - name: Fetch origin and upstream
+        run: |
+          git remote add upstream "https://github.com/${UPSTREAM_REPOSITORY}.git"
+          git fetch --no-tags --prune origin "${BASE_BRANCH}"
+          git fetch --no-tags --prune upstream "${UPSTREAM_BRANCH}"
+
+      - name: Inspect sync state
+        id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          write_output() {
+            printf '%s\n' "$@" >> "${GITHUB_OUTPUT}"
+          }
+          write_summary() {
+            printf '%s\n' "$@" >> "${GITHUB_STEP_SUMMARY}"
+          }
+
+          upstream_sha="$(git rev-parse "upstream/${UPSTREAM_BRANCH}")"
+          upstream_short="$(git rev-parse --short=12 "${upstream_sha}")"
+          branch="${SYNC_BRANCH_PREFIX}/${upstream_sha}"
+
+          if [[ "${GITHUB_REF_NAME}" != "${BASE_BRANCH}" ]]; then
+            echo "Run this workflow only from the default branch (${BASE_BRANCH})." >&2
+            exit 1
+          fi
+
+          baseline="$(tr -d '[:space:]' < "${BASELINE_FILE}")"
+          if [[ ! "${baseline}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid pinned baseline in ${BASELINE_FILE}: ${baseline}" >&2
+            exit 1
+          fi
+          git rev-parse --verify "${baseline}^{commit}" >/dev/null
+          if ! git merge-base --is-ancestor "${baseline}" "origin/${BASE_BRANCH}"; then
+            echo "Pinned baseline ${baseline} is not contained by origin/${BASE_BRANCH}." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${baseline}" "upstream/${UPSTREAM_BRANCH}"; then
+            echo "Pinned baseline ${baseline} is not contained by upstream/${UPSTREAM_BRANCH}." >&2
+            exit 1
+          fi
+
+          write_output \
+            "upstream_sha=${upstream_sha}" \
+            "upstream_short=${upstream_short}" \
+            "branch=${branch}"
+
+          if git merge-base --is-ancestor "${upstream_sha}" "origin/${BASE_BRANCH}"; then
+            if [[ "${baseline}" != "${upstream_sha}" ]]; then
+              echo "The fork contains upstream ${upstream_sha}, but ${BASELINE_FILE} still pins ${baseline}." >&2
+              exit 1
+            fi
+            write_output "prepare=false" "candidate=false"
+            write_summary \
+              "### Upstream sync" \
+              "No update is needed. The fork already contains \`${upstream_sha}\`."
+            exit 0
+          fi
+
+          existing_record="$(gh pr list \
+            --repo "${GITHUB_REPOSITORY}" \
+            --state open \
+            --base "${BASE_BRANCH}" \
+            --limit 100 \
+            --json headRefName,isCrossRepository,url \
+            --jq 'map(select(.isCrossRepository == false and (.headRefName | startswith("automation/upstream-sync/")))) | .[0] // empty | [.headRefName, .url] | @tsv')"
+          if [[ -n "${existing_record}" ]]; then
+            IFS=$'\t' read -r existing_branch existing_url <<< "${existing_record}"
+            existing_target="${existing_branch#"${SYNC_BRANCH_PREFIX}/"}"
+            if [[ ! "${existing_target}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Managed pull request has an invalid branch name: ${existing_branch}" >&2
+              exit 1
+            fi
+            write_output \
+              "upstream_sha=${existing_target}" \
+              "upstream_short=${existing_target:0:12}" \
+              "branch=${existing_branch}" \
+              "pr_url=${existing_url}" \
+              "prepare=false" \
+              "candidate=true"
+            write_summary \
+              "### Upstream sync" \
+              "Reconciling the existing upstream-sync pull request: ${existing_url}"
+            exit 0
+          fi
+
+          closed_url="$(gh pr list \
+            --repo "${GITHUB_REPOSITORY}" \
+            --state closed \
+            --base "${BASE_BRANCH}" \
+            --head "${branch}" \
+            --limit 1 \
+            --json isCrossRepository,mergedAt,url \
+            --jq 'map(select(.isCrossRepository == false and .mergedAt == null)) | .[0].url // ""')"
+          if [[ -n "${closed_url}" ]]; then
+            write_output "prepare=false" "candidate=false"
+            write_summary \
+              "### Upstream sync" \
+              "A human closed the sync proposal for this exact upstream SHA: ${closed_url}" \
+              "Reopen that pull request to retry; automation will not override the disposition."
+            exit 0
+          fi
+
+          write_output "pr_url=" "prepare=true" "candidate=true"
+
+      - name: Create and push the explicit merge commit
+        if: steps.state.outputs.prepare == 'true'
+        env:
+          SYNC_BRANCH: ${{ steps.state.outputs.branch }}
+          UPSTREAM_SHA: ${{ steps.state.outputs.upstream_sha }}
+          UPSTREAM_SHORT: ${{ steps.state.outputs.upstream_short }}
+        run: |
+          if git ls-remote --exit-code --heads origin "refs/heads/${SYNC_BRANCH}" >/dev/null 2>&1; then
+            echo "The branch already exists; continuing with pull-request recovery." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          git switch --create "${SYNC_BRANCH}" "origin/${BASE_BRANCH}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git merge --no-ff --no-commit "${UPSTREAM_SHA}"; then
+            conflict_paths="$(git diff --name-only --diff-filter=U)"
+            {
+              echo "### Upstream sync conflict"
+              echo
+              echo "The automated merge of \`${UPSTREAM_SHA}\` stopped without committing."
+              echo
+              echo '```text'
+              printf '%s\n' "${conflict_paths}"
+              echo '```'
+            } >> "${GITHUB_STEP_SUMMARY}"
+            git merge --abort
+            exit 1
+          fi
+
+          printf '%s\n' "${UPSTREAM_SHA}" > "${BASELINE_FILE}"
+          git add "${BASELINE_FILE}"
+          git commit -m "chore(upstream): merge open-swe ${UPSTREAM_SHORT}"
+          git push origin "HEAD:refs/heads/${SYNC_BRANCH}"
+
+      - name: Publish or reconcile the human-reviewed sync proposal
+        if: steps.state.outputs.candidate == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC_BRANCH: ${{ steps.state.outputs.branch }}
+          UPSTREAM_SHA: ${{ steps.state.outputs.upstream_sha }}
+          UPSTREAM_SHORT: ${{ steps.state.outputs.upstream_short }}
+          EXISTING_PR_URL: ${{ steps.state.outputs.pr_url }}
+        run: |
+          git fetch --no-tags origin "${SYNC_BRANCH}"
+          git switch --detach "origin/${SYNC_BRANCH}"
+
+          if ! git merge-base --is-ancestor "${UPSTREAM_SHA}" HEAD; then
+            echo "Candidate branch does not contain its declared upstream SHA ${UPSTREAM_SHA}." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "origin/${BASE_BRANCH}" HEAD; then
+            echo "Candidate branch is behind origin/${BASE_BRANCH}; resolve the stale pull request manually." >&2
+            exit 1
+          fi
+
+          report_path="${RUNNER_TEMP}/upstream-divergence.md"
+          "${RUNNER_TEMP}/upstream-divergence.sh" "upstream/${UPSTREAM_BRANCH}" HEAD > "${report_path}"
+
+          workflow_changes=false
+          if ! git diff --quiet "origin/${BASE_BRANCH}..HEAD" -- .github/workflows; then
+            workflow_changes=true
+          fi
+
+          if [[ -n "${EXISTING_PR_URL}" ]]; then
+            proposal_url="${EXISTING_PR_URL}"
+            proposal_action="Review the existing pull request"
+          else
+            proposal_url="https://github.com/${GITHUB_REPOSITORY}/compare/${BASE_BRANCH}...${SYNC_BRANCH}?expand=1"
+            proposal_action="Create the human-reviewed pull request with title: chore(upstream): sync Open-SWE ${UPSTREAM_SHORT}"
+          fi
+
+          if [[ "${workflow_changes}" == "false" ]]; then
+            head_sha="$(git rev-parse HEAD)"
+            existing_run="$(gh run list \
+              --repo "${GITHUB_REPOSITORY}" \
+              --workflow ci.yml \
+              --branch "${SYNC_BRANCH}" \
+              --event workflow_dispatch \
+              --limit 20 \
+              --json headSha,status,conclusion,url \
+              --jq "map(select(.headSha == \"${head_sha}\")) | .[0] // empty | [.status, (.conclusion // \"\"), .url] | @tsv")"
+            if [[ -z "${existing_run}" ]]; then
+              gh workflow run ci.yml \
+                --repo "${GITHUB_REPOSITORY}" \
+                --ref "${SYNC_BRANCH}"
+              ci_summary="The full CI workflow was dispatched on \`${SYNC_BRANCH}\`."
+            else
+              IFS=$'\t' read -r run_status run_conclusion run_url <<< "${existing_run}"
+              ci_summary="CI already exists for this exact head (${run_status}/${run_conclusion}): ${run_url}"
+            fi
+          fi
+
+          {
+            echo "### Upstream sync proposal"
+            echo
+            echo "${proposal_action}: ${proposal_url}"
+            echo
+            if [[ "${workflow_changes}" == "true" ]]; then
+              echo "CI dispatch was withheld pending human review of workflow changes."
+            else
+              echo "${ci_summary}"
+            fi
+            echo
+            echo "The branch contains an explicit merge commit and must never be auto-merged."
+            echo "Linear: MAR-66"
+            echo
+            cat "${report_path}"
+          } >> "${GITHUB_STEP_SUMMARY}"
