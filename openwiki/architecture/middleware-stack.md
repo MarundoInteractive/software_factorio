@@ -3,9 +3,6 @@ type: architecture-component
 title: Middleware Stack
 description: The ordered LangChain/Deep Agents middleware chain that wraps every model and tool call for the Open SWE agent and reviewer, and what each hook does.
 tags: [middleware, agent, reviewer, model-call, tool-call, langgraph, fallback, guardrails]
-verified:
-  - by: openwiki/0.4.2
-    at: 2026-08-27T06:27:22.313Z
 sources:
   - id: openwiki-source-828b741451bbda4468382d9b
     resource: repo://agent/middleware/check_message_queue.py
@@ -47,7 +44,14 @@ sources:
     resource: repo://agent/reviewer.py
   - id: openwiki-source-856ade03ef31ac38e1347f7c
     resource: repo://agent/server.py
-generated: { by: "openwiki/0.4.2", at: "2026-08-27T06:27:22.313Z" }
+  - id: openwiki-source-874c1c524347231b14184f95
+    resource: repo://agent/utils/sandbox_retry.py
+  - id: openwiki-source-22af0411cce6e54318bb01a1
+    resource: repo://tests/sandbox/test_sandbox_recovery.py
+verified:
+  - by: openwiki/0.4.2
+    at: 2026-08-29T08:12:22.616Z
+generated: { by: "openwiki/0.4.2", at: "2026-08-29T08:12:22.616Z" }
 ---
 
 # Middleware Stack
@@ -61,8 +65,8 @@ assembled by [`get_reviewer_agent`](repo://agent/reviewer.py#L1417-L1440).
 
 This page explains the assembled order, the responsibility of each hook, and the
 non-obvious behaviors (follow-up injection, model fallback/timeout escalation,
-plan mode, PR/workflow push guards, sandbox circuit breaking, task retry, and
-orphaned tool-call repair). See also
+plan mode, PR/workflow push guards, distinct transient-versus-unreachable sandbox
+failures, task retry, and orphaned tool-call repair). See also
 [architecture/agent-graph](repo://openwiki/architecture/agent-graph.md) for how
 this agent fits the wider graph, [workflows/follow-up-messages] for the queue
 that `check_message_queue_before_model` drains, and
@@ -233,18 +237,64 @@ command to a safe fixed form and runs it; otherwise it returns a blocked
 `ToolMessage` carrying an approval URL (and posts a Slack approval prompt)
 ([workflow_push_guard.py](repo://agent/middleware/workflow_push_guard.py#L526-L573)).
 
-### Sandbox circuit breaking
+### Sandbox failures: recoverable tool result versus terminal run
 
-`ToolErrorMiddleware` normalizes any tool exception into an error `ToolMessage`
-so the model can self-correct instead of crashing the run. It special-cases
-`SandboxClientError`: it clears the cached sandbox backend for the thread, posts
-a user-facing "sandbox stopped responding" notification to the triggering
-surface (Slack, Linear, or GitHub), and returns a `sandbox_unreachable` payload
-telling the model to stop calling sandbox tools. The notification deliberately
-does *not* auto-provision a replacement, because a fresh sandbox is empty and
-swapping one in would discard uncommitted work
-([tool_error_handler.py](repo://agent/middleware/tool_error_handler.py#L145-L178),
-[sandbox_circuit_breaker.py](repo://agent/middleware/sandbox_circuit_breaker.py#L20-L55)).
+`ToolErrorMiddleware` is the tool-call exception boundary, but sandbox failures
+have a deliberately narrow classification contract rather than one generic
+recovery path:
+
+- A `SandboxRetryableConnectionError` is a **transient pre-command rejection**.
+  The SDK guarantees that a rejected WebSocket upgrade (including gateway
+  500/502/503/504 responses) occurred before the execute frame was sent. The
+  middleware therefore preserves the existing backend, does not notify the
+  user, and returns a status-error `ToolMessage` with
+  `recovery: "sandbox_transient"`. Its payload says that nothing ran or changed,
+  allowing the model to safely retry the same tool call without risking a
+  double execution.
+- An **unreachable sandbox** is terminal for the current run. This means a
+  `SandboxConnectionError` other than `SandboxServerReloadError`, or a
+  `ResourceNotFoundError` whose resource type is `sandbox`; a missing file and
+  command-level errors are not sandbox-unreachable. The middleware attempts one
+  user-facing notification, then re-raises the original exception. It does not
+  convert this case to a tool result: continuing would make later sandbox calls
+  fail in the same way and produce repeated notifications.
+- Every other tool exception, including a server reload or tool-local sandbox
+  operation failure, becomes a status-error `ToolMessage` containing the error
+  type, text, and when available the tool name. This lets the model respond or
+  self-correct without crashing the graph.
+
+The unreachable notification names the sandbox when its id can be extracted and
+selects one destination in priority order: the active Slack thread, then the
+Linear issue, then the configured GitHub issue or pull request. For normal agent
+runs it explicitly declines automatic replacement: a new sandbox is empty, so a
+mid-run swap could hide loss of uncommitted work. The reviewer is the separate
+exception during **preparation**: its sandbox acquisition permits replacement
+because the review workspace is disposable; if replacement also fails, its
+prepare middleware notifies with that fact and propagates the failure.
+
+```mermaid
+flowchart TD
+  A["Tool handler raises"] --> B{"Retryable connection rejection"}
+  B -->|yes| C["Return sandbox transient ToolMessage"]
+  B -->|no| D{"Sandbox unreachable"}
+  D -->|yes| E["Notify one user surface"]
+  E --> F["Reraise and end run"]
+  D -->|no| G["Return generic error ToolMessage"]
+```
+This control flow distinguishes a command known not to have started from a backend that cannot serve the rest of the run.
+
+The focused sandbox-recovery tests exercise all three branches: terminal failure
+notifies once and is not replaced, transient rejection retains the backend and
+returns the retry payload, and command-level failure remains a normal tool
+error ([test_sandbox_recovery.py](repo://tests/sandbox/test_sandbox_recovery.py#L47-L188)).
+
+Sources: [tool_error_handler.py](repo://agent/middleware/tool_error_handler.py#L74-L107),
+[tool_error_handler.py](repo://agent/middleware/tool_error_handler.py#L160-L205),
+[sandbox_retry.py](repo://agent/utils/sandbox_retry.py#L21-L28),
+[sandbox_circuit_breaker.py](repo://agent/middleware/sandbox_circuit_breaker.py#L20-L55),
+[sandbox_circuit_breaker.py](repo://agent/middleware/sandbox_circuit_breaker.py#L135-L181),
+[server.py](repo://agent/server.py#L1314-L1329), and
+[reviewer.py](repo://agent/reviewer.py#L1009-L1022).
 
 ### Task retry
 

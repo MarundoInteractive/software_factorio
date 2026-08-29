@@ -1,12 +1,16 @@
 ---
 type: developer-guide
 title: Testing Guide
-description: A map of Open SWE's Python, dashboard, desktop, and browser end-to-end test layers, including shared test isolation and the focused validation commands for each boundary.
-tags: [testing, pytest, vitest, playwright, dashboard, desktop, e2e]
+description: Route Open SWE changes to the focused Python, dashboard, desktop, or browser test contract that observes them. This guide highlights dashboard-thread proxy and sandbox-state coverage, including capture/offload behavior.
+tags: [testing, pytest, vitest, playwright, dashboard, sandbox, desktop, e2e]
 verified:
   - by: openwiki/0.4.2
-    at: 2026-08-28T11:53:01.759Z
+    at: 2026-08-29T08:12:22.616Z
 sources:
+  - id: openwiki-source-dc33a233b67bb1d08952543c
+    resource: repo://agent/dashboard/thread_api.py
+  - id: openwiki-source-dda55642ec835b46e8451674
+    resource: repo://agent/utils/sandbox_state.py
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-24f77a48f966a05631988d08
@@ -19,6 +23,8 @@ sources:
     resource: repo://pyproject.toml
   - id: openwiki-source-8ad5df7d840644498e09c75f
     resource: repo://tests/agent/test_dispatch.py
+  - id: openwiki-source-fef236c0a2029fbda76955d6
+    resource: repo://tests/agent/test_plan_mode.py
   - id: openwiki-source-f0a6e7dc03522b2682f88655
     resource: repo://tests/conftest.py
   - id: openwiki-source-654bec991273a9eb3ccdf2c1
@@ -59,80 +65,108 @@ sources:
     resource: repo://turbo.json
   - id: openwiki-source-436f4179fe22abf615d2f7d0
     resource: repo://ui/package.json
-generated: { by: "openwiki/0.4.2", at: "2026-08-28T11:53:01.759Z" }
+generated: { by: "openwiki/0.4.2", at: "2026-08-29T08:12:22.616Z" }
 ---
 
 # Testing Guide
 
-Open SWE has four complementary validation layers:
+Open SWE uses complementary test layers. Start with the narrowest test that observes the contract being changed, then add an end-to-end test only when real runtime wiring is part of that contract.
 
-- **Python pytest** tests in `tests/` are the default behavioral suite for the agent, dashboard API, webhooks, middleware, sandbox lifecycle, reviewer, and tools.
-- **Dashboard UI unit tests** live beside the React code in `ui/` and run with Vitest.
-- **Desktop unit tests** exercise Electron main-process and supporting code with Node's test runner.
-- **Playwright e2e** runs a real LangGraph development server, real agent and dashboard/desktop code, and a local sandbox/git remote while replacing remote services and the model with deterministic boundaries.
+- **Python pytest** in `tests/` is the default behavioral suite for the agent, APIs, middleware, sandbox lifecycle, integrations, and tools.
+- **Dashboard UI** tests in `ui/` run with Vitest and own React rendering and client-state behavior.
+- **Desktop** tests in `desktop/` build the main bundle and use Node's test runner.
+- **Playwright e2e** runs the real agent, webhook routes, dashboard or Electron client, local sandbox, and local git remote while replacing the model and remote SaaS HTTP boundaries with deterministic fakes.
 
-Use the narrowest layer that proves the change, then add cross-boundary e2e coverage when a user-visible integration must remain intact. Python tests and e2e are not substitutes: the former isolate contracts cheaply; the latter proves wiring, server rendering, browser/Electron behavior, and the webhook-to-agent path.
+Python contracts and e2e wiring are deliberately different evidence. A proxy authorization, configuration-normalization, reconnect, or output-boundary regression belongs in a focused pytest test even if a browser flow also reaches it.
 
-## Test routing
+## Route a change
 
 ```mermaid
 flowchart TD
-    Change["Code change"] --> Area{"Changed boundary"}
-    Area -->|"Python agent, API, webhook, middleware, sandbox"| Py["pytest tests by subsystem"]
-    Area -->|"Dashboard React component or client state"| UI["ui Vitest"]
-    Area -->|"Electron main process or local client"| Desk["desktop Node tests"]
-    Area -->|"Slack, server, dashboard, git, or desktop integration"| E2E["Playwright e2e"]
-    Py --> Gates["Run lint and typecheck as applicable"]
-    UI --> Gates
-    Desk --> Gates
-    E2E --> Gates
+    Change["Code change"] --> Boundary{"Observed boundary"}
+    Boundary -->|"Agent, API, webhook, middleware, sandbox, tool"| Py["Focused pytest module"]
+    Boundary -->|"React rendering or client state"| Ui["ui Vitest"]
+    Boundary -->|"Electron main process or local client"| Desktop["desktop Node tests"]
+    Boundary -->|"Webhook, session, SSR, git, sandbox, or Electron wiring"| E2e["Playwright e2e"]
+    Py --> Gates["Run applicable quality gates"]
+    Ui --> Gates
+    Desktop --> Gates
+    E2e --> Gates
 ```
 
-This routes a change to its fastest meaningful test layer; e2e is reserved for behavior that crosses a real runtime boundary.
+This diagram routes a change to the fastest suite that can observe its contract.
 
-### Python subsystem map
+### Python owners and focused boundaries
 
-`tests/` is collected as the Python suite. Select a directory by the production owner rather than by a symptom:
+`pytest` collects `tests/`. Choose the production owner rather than the symptom:
 
-| Change area | Focused pytest location |
+| Change area | Focused location |
 |---|---|
-| Agent factory, dispatch, input attribution, plan/review, schedules, baby-sit, skills, usage | `tests/agent/` |
-| Dashboard OAuth/auth, repository/profile/team settings, thread API, terminal and environments | `tests/dashboard/` and `tests/auth/` |
-| GitHub PR creation, webhook/comment/CI handling, prompts and repository normalization | `tests/github/` |
-| Model fallback/selection and provider request behavior | `tests/models/` |
-| Agent middleware, including queued messages, dynamic tools, timeouts, fallback, sanitization, and ordering | `tests/middleware/` |
-| Reviewer graph, findings, publishing, reconciliation, watches, review chat and auto-review | `tests/reviewer/` |
-| Sandbox state, recovery/recreation/reset, provider integration, gateway/proxy auth, and git identity | `tests/sandbox/` |
-| Slack APIs, context, events, interactivity, code channels and thread replies | `tests/slack/` |
-| Curated tool behavior, including HTTP safety, threads, schedules, sandbox URLs, MCP and observability | `tests/tools/` |
-| Completion and Linear webhook behavior | `tests/webhooks/` |
-| Cross-cutting title, tool-output, and response-replay behavior | top-level `tests/test_*.py` files |
+| Agent factory, dispatch, prompts, plan mode, schedules, skills, usage | `tests/agent/` |
+| OAuth/authentication, dashboard profiles/settings, thread API, terminal and environments | `tests/auth/` and `tests/dashboard/` |
+| GitHub PRs, webhook/comment/CI handling, repository normalization, prompt composition | `tests/github/` |
+| Model selection, fallbacks, and provider requests | `tests/models/` |
+| Queued messages, dynamic tools, timeout/fallback, sanitization, and middleware ordering | `tests/middleware/` |
+| Reviewer graph, findings, publishing, watches, review chat, and auto-review | `tests/reviewer/` |
+| Sandbox state/reconnect, recovery, provider integration, proxy/gateway auth, and git identity | `tests/sandbox/` |
+| Slack API/context/events/interactivity/code channels and replies | `tests/slack/` |
+| Curated tools, HTTP safety, threads, schedules, sandbox URLs, MCP, and observability | `tests/tools/` |
+| Completion and Linear webhooks | `tests/webhooks/` |
+| Cross-cutting output offloading, titles, and response replay | top-level `tests/test_*.py` modules |
 
-The `tests/e2e/` subtree is a separate TypeScript/Python Playwright harness, not part of pytest collection.
+The Python tree is organized by subsystem (including `agent`, `analyzer`, `auth`, `dashboard`, `github`, `middleware`, `models`, `reviewer`, `sandbox`, `slack`, `tools`, `utils`, and `webhooks`). `tests/e2e/` is a separate TypeScript/Python Playwright harness, not a pytest target.
 
-## Python test environment and shared invariants
+## Pytest environment and isolation
 
-Pytest collects from `tests/` and runs in asyncio auto mode. Write async tests and fixtures directly; they do not need a per-test asyncio marker. Install the development toolchain with `make install`, which provisions pytest, pytest-asyncio, ruff, basedpyright, and Pygments through the `dev` extra.
+`testpaths = ["tests"]` and `asyncio_mode = "auto"`. Async tests and fixtures can therefore be written directly without a per-test asyncio marker. Install the Python development dependencies with `make install`, which runs `uv sync --extra dev` and provisions pytest, pytest-asyncio, Ruff, basedpyright, and Pygments.
 
-`tests/conftest.py` establishes isolation that test authors should preserve:
+`tests/conftest.py` provides suite-wide invariants that focused tests should retain:
 
-- `fake_store` redirects `agent.store` access to an in-memory `FakeStore`, but deliberately uses the real store serialization/deserialization path. Seed it when a test needs persisted state instead of bypassing application storage behavior.
-- Autouse cache cleanup clears the process-wide TTL cache both before and after every test, preventing cached team settings from contaminating another case.
-- Autouse auto-review enablement makes the no-live-store default usable. A test of the opt-in gate must replace that stub with the intended restrictive behavior.
+- `fake_store` redirects `agent.store` to an in-memory `FakeStore`, but values still round-trip through the real store serialization and validation path. Seed this fixture instead of replacing storage behavior when persisted state matters.
+- An autouse fixture clears the process-global TTL cache before and after every test, preventing cached team settings from leaking between cases.
+- Another autouse fixture treats automatic review as enabled because no live Store supplies the dashboard opt-in list. A test of the opt-in gate must override `is_review_repo_enabled` with the restrictive behavior it is asserting.
 
-### Dashboard thread API: high-value contract coverage
+### Dashboard thread proxy: contracts to preserve
 
-`tests/dashboard/test_dashboard_thread_api.py` is a concentrated unit-contract suite for the dashboard's thread proxy. It exercises behavior that should not be left solely to browser tests:
+`tests/dashboard/test_dashboard_thread_api.py` is the focused contract suite for the dashboard's thread API/proxy. Extend it when changing request shaping, run lifecycle metadata, proxy access, recovery, or thread presentation; use a UI test for client behavior and e2e for session/SSR/server wiring.
 
-- image input rejects text-only models while allowing vision-capable models; request model choices override profile choices, which override team defaults, and deprecated model IDs migrate;
-- a new `run.start` creates/stamps dashboard thread metadata, normalizes repository and sender configuration, creates a run-preparation ID, and removes dashboard-only creation hints before the agent receives configuration;
-- thread summaries expose PR/diff/sandbox/resolution state while hiding the in-progress sandbox sentinel and protecting source URLs according to repository privacy;
-- Slack-to-web continuation inserts an explicit handoff message, preserves sender attribution, updates the Slack trace reply, and records run/TTFT state;
-- the proxy rejects malformed bodies and threads not surfaced to the dashboard; organization members can read surfaced threads, while admin-thread writes require a configured admin.
+```mermaid
+flowchart TD
+    Client["Authenticated dashboard client"] --> Api["Dashboard thread API"]
+    Api --> Readable{"Thread source is surfaced"}
+    Readable -->|"No"| Missing["Return 404"]
+    Readable -->|"Yes"| Command{"Operation"}
+    Command -->|"Read"| LangGraph["Proxy or read LangGraph thread"]
+    Command -->|"Post or run"| Postable{"Admin or automation restricted"}
+    Postable -->|"Denied"| Forbidden["Return 403"]
+    Postable -->|"Allowed"| Enrich["Normalize and enrich run command"]
+    Enrich --> LangGraph
+```
 
-When changing dashboard thread behavior, pair the targeted API test with a UI unit test for client state/rendering, and use e2e for session, SSR, or actual dashboard-to-server wiring.
+This diagram shows the source-surfacing and write-authorization gates around dashboard access to LangGraph threads.
 
-## Commands and local gates
+The focused tests cover these observable behaviors:
+
+- Model choice resolves request override before profile override before team default; deprecated choices fall back, and image input is rejected for a non-vision model. A run with images can select the vision fallback.
+- `run.start` for a new dashboard thread stamps dashboard/origin/category/participant/repository metadata, turns a repository string into owner/name configuration, adds sender attribution and a preparation ID, and excludes dashboard-only creation hints from agent configuration. Client-supplied identity, source, and repository fields are allowlisted rather than trusted.
+- A Slack-originated continuation receives an explicit web-handoff message, retains the actual sender identity, updates the Slack trace reply, records the run as pending, and begins TTFT observation. The observer records the first assistant text event.
+- Summary and state contracts include PR/diff data, sandbox ID, plan/resolution status, and current run status. The `__creating__` sandbox sentinel is hidden and cannot be used for a terminal; Slack source links are exposed only for private repositories.
+- The recovery-patch path requires an authorized dashboard thread and a sandbox, downloads a generated patch, rejects an empty patch, and enforces its size limit.
+- Only surfaced sources are readable. Authenticated organization members can read surfaced threads, while writes to admin or automation threads require a configured admin; malformed proxy/history bodies and unsurfaced threads fail rather than reaching LangGraph.
+
+### Sandbox state and capture/offload proxy
+
+Changes to stable per-thread sandbox handles belong in `tests/sandbox/test_sandbox_state.py`, not only in provider-specific tests. `SandboxBackendProxy` is a `BaseSandbox` deliberately: FilesystemMiddleware recognizes that base type as capture-at-source capable. That preserves the path that caps command output inside the sandbox instead of pulling full stdout into the worker.
+
+The state tests prove that the proxy delegates `aexecute_with_offload` to a capable live backend with its capture path, byte bounds, and timeout intact. A protocol-only backend remains usable: the proxy executes normally and returns `offloaded=False`. They also cover the per-thread cache and reconnect lifecycle: concurrent callers share one startup/reconnect, a registered reconnect wins over metadata fallback, caller cancellation does not cancel shared startup, a failed startup can be retried, and ordinary async operations wait for lazy readiness. Metadata lookup uses inline run metadata first and then the live LangGraph thread.
+
+When changing output storage rather than the backend proxy, use `tests/test_tool_output_offloading.py`: it checks lossless JSONL chunking within line limits, writing to the current thread sandbox, and web-search behavior that returns an output path instead of exposing the full result. Its no-sandbox fallback is explicitly bounded.
+
+### Plan-mode contracts
+
+`tests/agent/test_plan_mode.py` covers the prompt, tool availability, dashboard handoff, and approval state transition together. It verifies that plan mode is explicit rather than inferred from task complexity, mutating tools are excluded while plan/read/file/execute tools remain available, dashboard `run.start` passes `plan_mode` only when enabled, and the summary reports it. It also verifies that entering mode sets graph state and that approval exits it while persisting the current configurable identity as approver. Route plan-mode changes here first.
+
+## Commands and quality gates
 
 ### Python
 
@@ -140,16 +174,18 @@ When changing dashboard thread behavior, pair the targeted API test with a UI un
 make install
 make test
 make test TEST_FILE=tests/dashboard/test_dashboard_thread_api.py
-uv run pytest -vvv tests/dashboard/test_dashboard_thread_api.py::test_name
+uv run pytest -vvv tests/sandbox/test_sandbox_state.py::test_sandbox_proxy_delegates_offload_to_live_backend
 make lint
 make typecheck
 ```
 
-`make test` and `make tests` execute `uv run pytest -vvv $(TEST_FILE)`, with `TEST_FILE` defaulting to `tests/`. The make target checks that the requested path exists first; a missing path prints a skip message rather than failing. `make lint` runs Ruff checking plus a formatting diff, `make format` fixes formatting and lint findings in place, and `make typecheck` runs basedpyright on `agent` and `tests`.
+`make test` (also `make tests`) runs `uv run pytest -vvv $(TEST_FILE)` and defaults `TEST_FILE` to `tests/`. The make recipe only invokes pytest when the path exists; a missing target prints a skip message. `make integration_tests` likewise only runs `tests/integration_tests/` if it exists, so it currently skips rather than representing a separate default integration suite.
 
-`make integration_tests` is safe to invoke but only runs `tests/integration_tests/` when that path exists; in the current checkout it prints a skip message. Do not describe ordinary `tests/` coverage as a distinct integration suite.
+Linting and typing are separate gates: `make lint` runs `ruff check` plus `ruff format --diff`, `make format` fixes both formatting and lint findings, and `make typecheck` runs basedpyright for `agent/` and `tests/`.
 
-### Dashboard and desktop unit suites
+Prompt tests should assert a rendered/composed/precedence contract or what reaches the model, not duplicate static prompt text. `tests/github/test_github_comment_prompts.py` uses a capturing model for that purpose.
+
+### Dashboard and desktop units
 
 ```bash
 pnpm install --frozen-lockfile
@@ -158,15 +194,9 @@ pnpm --dir desktop run test
 pnpm test
 ```
 
-The dashboard package's `test` script is `vitest run`. The desktop package builds its Electron main bundle and then runs `node --test test/*.test.cjs`; its `check` script combines desktop type checking, those tests, and a dashboard build. At the workspace root, `pnpm test` delegates to Turbo's `test` task, which runs package test scripts in the workspace. Use the package-specific command while iterating to avoid unrelated work.
+The dashboard command is `vitest run`. The desktop `test` command builds the Electron main bundle then executes `node --test test/*.test.cjs`; its `check` script adds desktop type checking and a dashboard build. Root `pnpm test` delegates to Turbo's workspace `test` task. Prefer the package command while iterating.
 
-### Prompt tests
-
-A prompt test must establish a behavioral contract—rendering, composition, precedence, or what reaches the model—not merely restate static prompt text. The GitHub comment prompt tests demonstrate the preferred shape by binding a capturing model and inspecting the model input.
-
-## Browser and Electron end-to-end harness
-
-Run Playwright from the repository root:
+## Playwright end-to-end harness
 
 ```bash
 pnpm install --frozen-lockfile
@@ -175,53 +205,56 @@ pnpm run test:e2e
 pnpm run test:e2e:desktop
 ```
 
-The installation command downloads Chromium with `playwright install --with-deps chromium` and is needed before the first browser run. `test:e2e` runs the Chromium configuration; `test:e2e:desktop` switches to the Electron-only configuration. Browser execution is intentionally serial (`workers: 1`) against a single real `langgraph dev` server, with a 90-second test timeout; the desktop configuration raises those limits to 180 and 120 seconds for test and expectation timeouts.
+`test:e2e:install` runs `playwright install --with-deps chromium` and is needed before the first browser run. The browser configuration is serial (`workers: 1`), ignores `desktop.spec.ts`, runs against real `langgraph dev`, and has a 90-second test timeout. The desktop configuration selects only `desktop.spec.ts`, with 180-second test and 120-second expectation timeouts.
 
 ```mermaid
 sequenceDiagram
     participant PW as Playwright
-    participant MockSlack as Mock Slack UI
-    participant Webapp as Real FastAPI webapp
+    participant Slack as Mock Slack UI
+    participant App as Real web application
     participant Graph as Real LangGraph agent
     participant Sandbox as Local sandbox and git remote
-    participant MockGitHub as Fake GitHub API and UI
+    participant GitHub as Fake GitHub API and UI
     participant Dashboard as Real dashboard UI
-    PW->>MockSlack: Send Slack request
-    MockSlack->>Webapp: Signed webhook route
-    Webapp->>Graph: Dispatch agent run
-    Graph->>Sandbox: Edit, commit, push branch
-    Graph->>MockGitHub: Create pull request
-    Graph->>MockSlack: Reply with pull request link
-    PW->>Dashboard: Open dashboard thread link
-    Dashboard->>Webapp: Session-authenticated dashboard API calls
+    PW->>Slack: Send request in thread
+    Slack->>App: Signed webhook
+    App->>Graph: Dispatch run
+    Graph->>Sandbox: Edit commit and push branch
+    Graph->>GitHub: Create pull request
+    Graph->>Slack: Reply with pull request link
+    PW->>Dashboard: Open dashboard thread
+    Dashboard->>App: Session authenticated API calls
 ```
 
-The browser harness drives the real Slack webhook, agent graph, deepagents loop, tools, middleware, prompt, local sandbox, git push, and PR/reply tools. It uses a throwaway local-sandbox root and a local bare git repository. The scripted fake model supplies deterministic tool calls; monkeypatches redirect GitHub and Slack APIs, token minting/identity lookup, OAuth credential storage, and snapshot service calls to local fakes. The in-memory Slack and PR stores back the mock UIs, so Playwright observes the actual output of the real agent code.
+This sequence shows the browser harness happy path across real application components and local substitutes for remote services.
 
-The dashboard is also real: global setup builds `ui/` with API bases aimed at the harness, starts its Nitro server, and the harness proxies page requests to it. Thus e2e covers server rendering, login/session redirect/hydration, and same-origin `/dashboard/api/*` calls using a genuine signed session cookie. Rebuild the dashboard for e2e with `E2E_FORCE_UI_BUILD=1`, such as after UI or port changes.
+The e2e harness executes the real Slack webhook, graph/deepagents loop, tools, middleware, prompts, local sandbox, git push, PR tool, and reply tool. The model is scripted in `fake_llm.py`; monkeypatches redirect external GitHub/Slack APIs, token/identity lookup, OAuth credential storage, and the snapshot service. In-memory Slack and PR stores plus a seeded local bare remote drive the mock UIs, making their assertions observations of real agent output.
 
-The desktop e2e test launches the real Electron app in development mode with isolated home/config state and a cloned local project. It injects the harness session cookie, verifies cloud/local thread source switching, submits a local-agent request, and verifies both the local working-tree change and the fake-GitHub PR. Its graph/model and fake GitHub state are shared with the harness, so it covers Electron, IPC/local execution, and the desktop-to-agent boundary rather than a mocked desktop client.
+The dashboard is not mocked. Global setup builds `ui/` with API bases directed at the harness, starts the app's Nitro server, and the harness serves it same-origin. Browser specs therefore exercise SSR, session gate/redirect/hydration, and `/dashboard/api/*` with a genuine signed session cookie. Set `E2E_FORCE_UI_BUILD=1` after UI or port changes to rebuild it.
 
-## E2E scope and diagnostics
+The Electron spec launches the real app with isolated local state, injects a harness session cookie, sends a local-agent request through the shared fakes, and verifies both the local project change and fake-GitHub PR. It is the focused cross-boundary test for Electron, IPC/local execution, and desktop-to-agent wiring.
 
-The e2e spec set is broader than the basic happy path: it includes dashboard/web handoff and workspace views, SSR, dispatched-run events, environment operations, plan review, output iframe behavior, ownerless threads, sandbox IDs, thread tools, and Slack code-channel, debounce, deduplication, untagged-reply, move-thread, and usage-footer cases. Add a focused e2e spec only when a change crosses those real boundaries; keep deterministic behavior in fakes rather than replacing the component under test.
+### E2E scope and diagnostics
 
-Browser runs capture trace and video locally and take screenshots on failure. In CI, trace/video are captured on the first retry to reduce first-pass cost. Reports and artifacts are written under `test-results/` and `playwright-report/`; inspect them with:
+The browser spec set also exercises dashboard and workspace views, SSR, dispatched-run events, environments, plan review, output iframe behavior, ownerless threads, sandbox IDs, thread tools, and Slack code-channel/debounce/deduplication/move-thread/untagged-reply/usage-footer behavior. Add e2e coverage when a change depends on those real boundaries; keep deterministic behavior in fakes instead of replacing the component under test.
+
+Browser runs record trace and video locally and take screenshots on failure; CI records trace/video on the first retry. Artifacts appear under `test-results/` and `playwright-report/`:
 
 ```bash
 pnpm exec playwright show-report
 pnpm exec playwright show-trace test-results/<test>/trace.zip
 ```
 
-The desktop configuration disables Playwright's automatic trace/video/screenshot settings, but `desktop.spec.ts` explicitly records an Electron trace and attaches screenshots for its key views. Keep `E2E_KEEP_TMP=1` only when retaining the otherwise-cleaned temporary desktop state is useful for diagnosis. For interactive browser debugging, use `SLOW_MO=700 pnpm exec playwright test --headed`.
+The desktop configuration turns Playwright's automatic trace/video/screenshot settings off, while `desktop.spec.ts` explicitly records an Electron trace and key screenshots. Use `E2E_KEEP_TMP=1` only to retain temporary desktop state for diagnosis; use `SLOW_MO=700 pnpm exec playwright test --headed` for interactive browser debugging.
 
-## Change-oriented validation checklist
+## Change checklist
 
-1. Run the focused Python, Vitest, or desktop test that owns the changed contract.
-2. Run Python lint/type checks for Python changes; use package type/check scripts for frontend or desktop changes as appropriate.
-3. Extend dashboard thread API tests for authorization, metadata, request normalization, or proxy semantics; do not hide those contracts only in e2e.
-4. Add/extend Playwright coverage when the change depends on real webhook dispatch, session/SSR behavior, local git/sandbox behavior, a mock SaaS boundary, or Electron integration.
-5. On e2e failure, inspect the trace/report before widening timeouts or weakening assertions.
+1. Run the focused test owned by the changed observable contract.
+2. For dashboard proxy changes, cover malformed input, source visibility, write authorization, normalized configuration, and metadata/run-state behavior as applicable.
+3. For sandbox proxy changes, preserve capture/offload capability, fallback behavior, and shared reconnect semantics.
+4. Run Python lint/type checks or the appropriate package check/type scripts.
+5. Add or extend Playwright only for real webhook, session/SSR, local git/sandbox, external-boundary fake, or Electron wiring.
+6. Inspect trace/report artifacts before widening timeouts or weakening an e2e assertion.
 
 ## Related pages
 
@@ -229,6 +262,5 @@ The desktop configuration disables Playwright's automatic trace/video/screenshot
 - [Middleware stack](/openwiki/architecture/middleware-stack.md)
 - [Sandbox lifecycle](/openwiki/architecture/sandbox-lifecycle.md)
 - [Dashboard UI](/openwiki/integrations/dashboard-ui.md)
+- [Sandbox providers](/openwiki/integrations/sandbox-providers.md)
 - [Invocation workflow](/openwiki/workflows/invocation.md)
-- [PR review workflow](/openwiki/workflows/pr-review.md)
-- [Scheduling and baby-sit](/openwiki/workflows/scheduling-and-baby-sit.md)

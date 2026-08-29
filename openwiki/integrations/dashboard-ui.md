@@ -1,207 +1,121 @@
 ---
 type: integration
 title: Dashboard API & Web/Desktop UI
-description: How the FastAPI dashboard router exposes GitHub OAuth, profiles, admin, review, usage, schedules, and the Agents thread API to the ui/ TanStack-router web app and the experimental Electron desktop wrapper, and how the UI reaches the backend same-origin.
+description: Authenticated dashboard boundary between the FastAPI API, TanStack Start web UI, Electron wrapper, GitHub repository authorization, LangGraph threads, PR chat, repository configuration, and schedules.
 tags: [dashboard, fastapi, oauth, react, tanstack-router, electron, langgraph, pr-review, authentication]
 verified:
   - by: openwiki/0.4.2
-    at: 2026-08-27T06:27:22.313Z
+    at: 2026-08-29T08:12:22.616Z
 sources:
   - id: openwiki-source-328bde9e94017848bb09ba23
     resource: repo://agent/api/app.py
   - id: openwiki-source-412c2c84023da365b8201b9f
     resource: repo://agent/dashboard/__init__.py
+  - id: openwiki-source-09b129ff728dd4990ea2f25e
+    resource: repo://agent/dashboard/agent_instructions.py
   - id: openwiki-source-5460c3972fe61bb256d07994
     resource: repo://agent/dashboard/oauth.py
+  - id: openwiki-source-012c33180803e4ba079e8e01
+    resource: repo://agent/dashboard/repo_access.py
+  - id: openwiki-source-049148e9c970ff263c957b04
+    resource: repo://agent/dashboard/review_chat_api.py
+  - id: openwiki-source-acdc56addb3618ddf7d67472
+    resource: repo://agent/dashboard/review_styles.py
   - id: openwiki-source-61ace7d4952db9ddb8316aeb
     resource: repo://agent/dashboard/routes.py
+  - id: openwiki-source-202e70aa1fb446ab05cc6d99
+    resource: repo://agent/dashboard/schedules.py
+  - id: openwiki-source-fb23e4421b72cc55be83e96d
+    resource: repo://agent/dashboard/skills.py
   - id: openwiki-source-dc33a233b67bb1d08952543c
     resource: repo://agent/dashboard/thread_api.py
-  - id: openwiki-source-8c60a9544ea26006748dd7a3
-    resource: repo://agent/desktop.py
-  - id: openwiki-source-8037e2358a2c4f9b2c722a11
-    resource: repo://AGENTS.md
   - id: openwiki-source-2f66613e587b7c57d9be522e
     resource: repo://desktop/README.md
-  - id: openwiki-source-f94f5d5d16b6aac2f4bc309c
-    resource: repo://desktop/src/backend-supervisor.cjs
   - id: openwiki-source-59fa18cc02f03adafb329bfd
     resource: repo://desktop/src/main.cts
   - id: openwiki-source-cee8c9d42a08db69733a075f
     resource: repo://ui/server/backend-proxy.ts
-  - id: openwiki-source-0b2c9c53542a287932b55490
-    resource: repo://ui/src/features/agents/lib/api.ts
-  - id: openwiki-source-3b0d59e2570cb537382d8c12
-    resource: repo://ui/src/lib/dashboard-fetch.ts
-  - id: openwiki-source-2a7da94464dbcc983632a8f3
-    resource: repo://ui/src/routes/__root.tsx
-  - id: openwiki-source-c7a3ad58e4b4017484c1e326
-    resource: repo://ui/src/routes/agents.tsx
-  - id: openwiki-source-b7f75a3fd2fc8f7c431709e0
-    resource: repo://ui/src/routes/integrations.tsx
   - id: openwiki-source-a741d432f952c0dbfb4fb35d
     resource: repo://ui/vite.config.ts
-generated: { by: "openwiki/0.4.2", at: "2026-08-27T06:27:22.313Z" }
+generated: { by: "openwiki/0.4.2", at: "2026-08-29T08:12:22.616Z" }
 ---
 
 # Dashboard API & Web/Desktop UI
 
-The dashboard is the human-facing surface of Open SWE. It has two halves: a
-FastAPI router (`agent/dashboard/`) that the LangGraph backend serves under
-`/dashboard/api`, and a React single-page app (`ui/`) built on TanStack Router /
-TanStack Start that renders the Agents workspace, PR reviews, admin, usage,
-integrations, and settings. An experimental Electron wrapper (`desktop/`)
-repackages the very same UI and talks to the same dashboard API.
+The dashboard is the authenticated human-facing integration surface. The Python API exposes dashboard operations below `/dashboard/api`; the `ui/` TanStack Start application consumes them; and the experimental Electron application bundles the UI while retaining the dashboard as the authorization boundary in front of LangGraph and GitHub.
 
-## The dashboard router and where it is mounted
+## Ownership and request boundary
 
-The dashboard is a single `APIRouter` created in `agent/dashboard/routes.py` with
-`prefix="/dashboard/api"`, and it is mounted onto the composed FastAPI app in
-`agent/api/app.py` via `app.include_router(dashboard_router)` alongside the plan,
-workflow-approval, webhook, and health routers. `agent/dashboard/__init__.py`
-exposes `router` through a lazy PEP 562 `__getattr__` so that importing a small
-dashboard submodule (for example from middleware) does not pull in FastAPI and
-every API/job module; only the webapp that actually mounts the router pays that
-import cost.
+`agent/dashboard/routes.py` creates the one dashboard `APIRouter`, with the `/dashboard/api` prefix. `agent/api/app.py` mounts it into the composed FastAPI app. The package exports that router lazily: importing a focused dashboard module does not import routes and its wider FastAPI/job dependency graph.
 
-The router owns the full dashboard feature set: GitHub OAuth login/callback/
-logout, per-user profiles and credentials, admin endpoints (user mappings,
-reviewer evals, thread cancellation), team settings/credentials and defaults,
-enabled review repositories, review-style management, agent instructions and
-skills, usage leaderboards, schedules, and the Agents chat thread API (list/
-detail/stream/commands, plus a cloud terminal WebSocket).
+The router is the HTTP composition point for authentication, a user profile and credentials, team and admin configuration, enabled review repositories, repository-level review styles and agent instructions, skills, usage, schedules, reviews, PR chat, and agent threads. Put a new dashboard HTTP surface here, but put substantial behavior in a focused module and preserve the appropriate session, admin, repository, and CSRF controls.
 
 ```mermaid
 sequenceDiagram
     participant Browser
-    participant Nitro as UI server (Nitro proxy)
-    participant API as FastAPI dashboard router
-    participant GH as GitHub OAuth
-    participant LG as LangGraph backend
+    participant UI as UI server
+    participant API as Dashboard API
+    participant GitHub
+    participant Graph as LangGraph
 
-    Browser->>Nitro: GET /dashboard/api/auth/login
-    Nitro->>API: proxy same-origin (redirect manual)
-    API->>GH: 302 to github authorize
-    GH-->>Browser: consent then callback
-    Browser->>API: GET /dashboard/api/auth/callback code state
-    API->>GH: exchange code for token
-    API-->>Browser: 302 set session cookie
-    Browser->>Nitro: GET /dashboard/api/threads/sidebar (cookie)
-    Nitro->>API: proxy with cookie
-    API->>LG: threads.get and run status
-    API-->>Browser: JSON
+    Browser->>UI: dashboard request
+    UI->>API: proxy request and cookie
+    API->>GitHub: OAuth or repository check
+    API->>Graph: authorized thread or run operation
+    Graph-->>API: result or stream
+    API-->>UI: response
+    UI-->>Browser: response
 ```
-Diagram: browser login and an authenticated thread request, both routed through the same-origin UI proxy to the dashboard API and on to GitHub and LangGraph.
+Diagram: the web request path; the browser reaches the dashboard through its same-origin UI server, while the dashboard mediates external GitHub and LangGraph work.
 
-## Authentication and CSRF
+## Authentication is distinct from authorization
 
-Login is a GitHub App OAuth flow. `GET /auth/login` issues a signed `state`
-(with a hashed nonce stored in a short-lived state cookie) and redirects to
-GitHub's authorize URL; `GET /auth/callback` validates the state nonce against
-the cookie, exchanges the code, fetches the GitHub user, enforces an
-organization login gate, persists the access token, and issues a signed session
-JWT stored in the session cookie. Session cookie `Secure`/`SameSite` flags are
-derived from the API scheme: production (HTTPS, cross-site dashboard origin) uses
-`Secure; SameSite=None`, while local `http://localhost` falls back to
-`SameSite=Lax` without `Secure`.
+GitHub OAuth login signs a `state` containing a nonce hash, stores the nonce in a short-lived state cookie, and redirects to GitHub. On callback, the API verifies the nonce (except for the desktop handoff), exchanges the code, applies the organization login gate, stores the GitHub token, and creates a signed session JWT cookie. HTTPS API configuration produces `Secure; SameSite=None`; local HTTP uses non-secure `SameSite=Lax` cookies.
 
-Every mutating request is guarded by a router-level dependency,
-`require_same_origin_for_mutations`: safe methods (GET/HEAD/OPTIONS) and requests
-whose only credential is an explicit bearer token pass, but a cookie-authenticated
-mutation must carry an `Origin`/`Referer` in the dashboard allowlist or it is
-rejected with a CSRF error. Read/write endpoints depend on `require_session`,
-which decodes the session cookie or returns 401. Admin-only endpoints additionally
-check `is_admin`, and a few CI-facing endpoints accept an Actions OIDC token or an
-admin's GitHub PAT in lieu of a session cookie.
+`require_session` is the baseline authentication gate. `_ADMIN_DEP` is a separate authorization decision based on `is_admin`; selected CI endpoints instead accept Actions OIDC or an administrator's GitHub PAT. Do not treat a session as an admin grant.
 
-## The Agents thread API
+The router-wide mutation dependency is also independent of endpoint authorization. It permits safe methods and a bearer-only request, but rejects cookie-authenticated mutation from an origin or referer outside the dashboard allowlist. It applies the same origin check to WebSockets. CORS is configured only when `DASHBOARD_ALLOWED_ORIGINS` is set, disallows `*` with credentials, and permits the dashboard API methods and credentials.
 
-Thread endpoints in `agent/dashboard/thread_api.py` back the Agents workspace.
-They are a thin, authorized layer over LangGraph: `get_dashboard_thread` reads
-thread metadata via the LangGraph client, and the stream/commands/history/state
-endpoints proxy directly to the LangGraph run APIs. `POST
-/threads/{id}/stream/events` and `GET /threads/{id}/stream` return
-`text/event-stream` responses; the proxy performs auth and content-type preflight
-before the SSE body starts so failures surface as real HTTP errors rather than
-mid-stream. The client SDK hydrates the transcript itself (reading
-`GET …/state`), so the detail endpoint returns metadata only and does no
-server-side message conversion.
+## Repository-scoped review configuration and PR chat
 
-Authorization is enforced by metadata predicates: `_assert_thread_readable`
-returns 404 for threads the caller may not see, and `_assert_thread_postable`
-additionally requires admin for `admin_thread`s. Thread status is normalized from
-LangGraph run status by `_run_status_to_agent_status`, where `interrupted` wins
-over a momentarily-`busy` thread because cancellation is asynchronous.
+Repository access is checked with the signed-in user's valid GitHub token against `GET /repos/{owner}/{repo}`. A 401 triggers one forced refresh before retry; GitHub 403 and 404 become respectively no-access and not-found responses. This check is not interchangeable with dashboard organization membership.
 
-A cloud terminal is exposed as `POST /threads/{id}/terminal/connect` (which
-returns a WebSocket URL, subprotocol, and a short-lived signed ticket) plus the
-`WS /threads/{id}/terminal` endpoint. The terminal requires a LangSmith sandbox,
-is capacity-bounded by a semaphore, and bridges the browser to a PTY shell in the
-thread's sandbox.
+Review styles and agent instructions are shared records keyed by normalized `owner/repo`, not personal preferences. Their listing endpoints filter records through the repository-access check and each read or write checks access first. A review-style record can retain a custom prompt, analysis summary/sample metadata, background analysis state, and cron identifiers. A custom prompt is intentionally fail-soft when the reviewer builds its system prompt: a store failure removes the supplement rather than failing the review. Repository agent instructions are appended to the main agent system prompt for runs targeting that repository.
 
-## The ui/ TanStack-router app
+Every PR review/detail/comment/chat route checks access to its `{owner}/{repo}` before doing its work. PR chat adds a stronger ownership boundary: chat threads are per login and per PR. Proxy operations require `kind=review_chat`, the caller login, repository, and PR number to match, returning 404 for a mismatched existing thread. A missing chat thread is allowed because it is created lazily on the first `run.start`; initial state and history hydration converts its LangGraph 404 into an empty idle state/list. On a first run, or when the PR head changes, the chat seeds virtual overview, diff, and findings files; a reseed failure for an existing seeded chat retains the prior context, while a new unseeded chat fails.
 
-`ui/` is a TanStack Start app whose file-based routes live in `ui/src/routes/`.
-Key routes include `agents` (the chat workspace, with nested threads, local
-sessions, environments, instructions, and sandbox routes), `review` and
-`$owner.$repo.pull.$number` (PR reviews), `admin` and `admin_.evals`, `usage`,
-`cloud-agents` (cloud defaults/profile settings), `my-settings`, and `login`. The
-`integrations` route is now a redirect to `my-settings` because integrations were
-folded into Profile Settings. Feature code is organized under `ui/src/features/`
-into `agents`, `automations`, `reviews`, and `settings` areas.
+## Skills and schedules: personal, organization, and admin scopes
 
-### How the UI reaches the backend
+`/skills` CRUD is per-session-user storage under that user's namespace. Skill names must be lowercase hyphenated identifiers, descriptions are required, and creates conflict on duplicate names. Organization skills use a separate shared namespace: any authenticated session may list them, but create, update, and delete are admin-only. Organization listing uses a validated opaque cursor and imposes a maximum of 1,000 organization skills.
 
-The browser always calls `/dashboard/api/*` as a **same-origin relative** path so
-the session cookie is sent with the request; the UI server, not the browser,
-forwards those calls to the Python backend. In a deployed build this is
-`ui/server/backend-proxy.ts`, a Nitro handler registered for `/dashboard/api/**`
-and `/webhooks/**` that reads `DASHBOARD_API_URL` per request and proxies with
-`redirect: "manual"` so OAuth 3xx hops stay intact. In dev, `ui/vite.config.ts`
-sets up equivalent route rules that proxy the backend prefixes in-process
-(defaulting to `http://localhost:2024`), and an optional mock-harness proxy fronts
-the local E2E harness. There is deliberately no hard-coded production backend
-default; the proxy throws if `DASHBOARD_API_URL` is unset. On the server side,
-`dashboard-fetch.ts` copies the incoming `cookie` header onto forwarded requests
-because `credentials: "include"` is meaningless during SSR.
+Schedules are workspace-wide operational objects, not a user-private list: any authenticated user can list them, while every create, update, manual trigger, and deletion route is admin-only. Creation validates a five-field cron expression, checks the creator has a GitHub token, validates an optional repository against that user, persists the record, then creates a LangGraph scheduler cron. If cron creation fails, it removes the stored schedule and returns 502. Updating a changed/enabled schedule creates a replacement cron before deleting the old one; disabling removes its cron. Schedule records and their run-state records are stored separately, so list summaries can include last thread/run/error data without changing the configuration record.
 
-## Experimental desktop Electron wrapper
+When a scheduled run starts, it rechecks the schedule owner's repository access. Lost ownership/token access records an unauthorized error state rather than running against a repository that is no longer authorized. Scheduled threads carry `source=schedule`, automation metadata, schedule id, owner participant metadata, and optional `admin_thread`; only a schedule created as an admin thread by an admin gains that latter behavior.
 
-The `desktop/` package is an experimental Electron app that ships the compiled
-web UI; the web UI remains the recommended client. The bundled UI runs at an
-internal `open-swe://app` origin, and Electron's `serveBundledUi` proxies
-`/dashboard/api/*` requests to the user-configured backend so the browser never
-sees a LangSmith key or calls the raw LangGraph API. GitHub login reuses the same
-signed dashboard session as the web UI, redeemed through a PKCE-bound desktop
-handoff (`/auth/login?desktop=…` → `/auth/callback` → `POST /auth/desktop/
-exchange`) rather than a browser cookie.
+## Agent thread visibility, listing, and mutation
 
-Desktop additionally offers **This Mac** local runs: Electron supervises a
-loopback-only LangGraph server started from `langgraph.desktop.json`, whose graph
-uses the local filesystem backend defined in `agent/desktop.py`. `agent/desktop.py`
-gates local runs to an allowlisted `local_project_path`
-(`resolve_desktop_project`) and builds a `LocalShellBackend` over that project
-with a minimal shell env, keeping the agent's scratch/artifact files out of the
-user's repository. Local threads use the same streaming protocol, graph, tools,
-subagents, and middleware as cloud threads; only the filesystem backend and
-unavailable cloud integrations differ.
+Agent thread endpoints proxy LangGraph after dashboard authorization. A thread is readable only when its metadata source is a surfaced dashboard source; otherwise the API returns 404. This is intentionally organization-wide read access for surfaced threads: dashboard login is organization-gated so teammates can follow shared Slack links. Posting is stricter: `admin_thread` and automation threads require an administrator. `all=true` on the list/sidebar/page endpoints is also admin-only.
 
-## Agent/UI parity and extension points
+The normal list/page and sidebar searches use participant metadata for the logged-in user (rather than `all=true`). The sidebar keeps active and resolved buckets separately, can omit automations, loads readable pinned threads, and refreshes recent run state with bounded concurrency before it summarizes the results. Thread detail likewise returns a normalized summary and marks a non-running thread viewed; the frontend SDK, rather than this endpoint, loads transcript messages through `GET .../state`.
 
-Agent/UI parity is a product principle: anything a user can do in the dashboard UI
-should generally also be possible through an agent tool, subject to the same
-authorization and safety boundaries. When adding a dashboard capability, add or
-extend the corresponding curated agent tool unless there is a documented reason
-not to.
+Streaming, commands, history, and state are a thin authorized LangGraph proxy. The events stream preflights authorization and JSON content type before starting `text/event-stream`, which preserves ordinary HTTP failures instead of discovering them after an SSE response starts. Status normalization favors `interrupted` over a temporarily busy thread because cancellation is asynchronous.
 
-New dashboard HTTP endpoints are added in `agent/dashboard/routes.py`, wiring the
-route decorator to a handler in a focused module (for example `thread_api.py`,
-`review_api.py`, `schedules.py`) and depending on `require_session` (or the admin
-gate) so the router-level CSRF guard and session enforcement apply uniformly.
+Cloud terminal access is separate from generic thread reads: `POST /threads/{id}/terminal/connect` returns a WebSocket URL, subprotocol, and short-lived signed ticket, then the WebSocket route requires a LangSmith sandbox, is limited by a semaphore, and bridges the browser to its PTY shell.
 
-## Related
+## Web application and proxy deployment
 
-- Authentication, session cookies, and CSRF: see `concepts/auth-and-security`.
-- PR review flow that the review endpoints surface: see `workflows/pr-review`.
-- Backend URLs, allowed origins, and deployment env vars: see
-  `operations/configuration`.
+`ui/` uses TanStack Start file-based routes. The key application areas are agents and nested thread/local/environment/instruction/sandbox pages, review and pull-request pages, admin/evals, usage, cloud agents, settings, and login. `integrations` redirects to `my-settings`; feature code is grouped as agents, automations, reviews, and settings.
+
+Browser calls use the relative `/dashboard/api/*` origin, allowing the session cookie to remain same-origin. In production the Nitro handler in `ui/server/backend-proxy.ts` proxies `/dashboard/api/**` and `/webhooks/**` to the per-request `DASHBOARD_API_URL` and uses `redirect: "manual"` so OAuth redirects remain browser navigations. Missing that production variable is an error, not a localhost fallback. Development route rules proxy to `DASHBOARD_API_URL` or local port 2024. During SSR, `dashboard-fetch.ts` directs calls to `DASHBOARD_API_URL` and explicitly forwards the incoming cookie header because server-side `credentials: "include"` cannot do that.
+
+## Electron and local runs
+
+The experimental Electron package serves the compiled UI from `open-swe://app` and proxies `/dashboard/api` to a configured backend. It retains API mediation so renderer code does not receive LangSmith credentials or call raw LangGraph. Desktop OAuth is a PKCE-bound handoff: browser OAuth returns a one-time handoff to Electron, which redeems it at `POST /auth/desktop/exchange` for the signed session rather than receiving the browser cookie.
+
+For **This Mac**, Electron supervises a loopback LangGraph server configured by `langgraph.desktop.json`. `agent/desktop.py` only resolves allowlisted local project paths and constructs a `LocalShellBackend` rooted at that project. Local runs use the same graph/tool/streaming model as cloud runs, with the local filesystem backend and unavailable cloud integrations as the deliberate differences.
+
+## Focused verification and safe changes
+
+`tests/dashboard/test_dashboard_thread_api.py` is the focused regression suite for agent-thread boundary behavior. It checks image-capable model validation, request/profile/team model precedence, run-start metadata and config enrichment, status behavior, and other proxy/thread invariants. When changing a protected boundary, add tests around the failure mode: inaccessible repository, non-admin mutation, bad origin, hidden/non-surfaced thread, mismatched PR chat ownership, or a failed LangGraph cron operation.
+
+Agent/UI parity remains a product principle: a dashboard action should generally have a curated agent-tool counterpart under the same authorization and safety constraints. See also [authentication and security](../concepts/auth-and-security.md), [models, profiles, and instructions](../concepts/models-profiles-instructions.md), [tools](../concepts/tools.md), [PR review](../workflows/pr-review.md), [scheduling and baby-sit](../workflows/scheduling-and-baby-sit.md), and [testing overview](../testing/overview.md).

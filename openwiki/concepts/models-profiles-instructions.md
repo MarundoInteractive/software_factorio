@@ -1,11 +1,8 @@
 ---
 type: concept
 title: Models, Profiles, Team Defaults & Instructions
-description: How the agent resolves which LLM and reasoning effort a run uses (per-thread config over per-user profile over team default), how supported model IDs and effort/gateway/Fable rules are enforced, how models are constructed in agent/utils/model.py, and how per-repo versus per-user custom instructions are layered into a run.
+description: How the agent validates and resolves model and reasoning-effort choices, snapshots them on threads, discovers context windows, and constructs provider-specific chat models. It also describes team and profile settings and the layered scopes of repository and user instructions.
 tags: [models, reasoning-effort, profiles, team-defaults, instructions, model-selection, gateway, fable]
-verified:
-  - by: openwiki/0.4.2
-    at: 2026-08-27T06:27:22.313Z
 sources:
   - id: openwiki-source-09b129ff728dd4990ea2f25e
     resource: repo://agent/dashboard/agent_instructions.py
@@ -29,243 +26,87 @@ sources:
     resource: repo://agent/utils/gateway.py
   - id: openwiki-source-56ade344fdbe7d47c84f008f
     resource: repo://agent/utils/model.py
-generated: { by: "openwiki/0.4.2", at: "2026-08-27T06:27:22.313Z" }
+  - id: openwiki-source-bd05fb2fcc2066f4d449df18
+    resource: repo://agent/utils/thread_settings.py
+  - id: openwiki-source-654bec991273a9eb3ccdf2c1
+    resource: repo://tests/dashboard/test_dashboard_thread_api.py
+  - id: openwiki-source-72fb34b832807b302aeea76e
+    resource: repo://tests/models/test_model_fallback_resolution.py
+verified:
+  - by: openwiki/0.4.2
+    at: 2026-08-29T08:12:22.616Z
+generated: { by: "openwiki/0.4.2", at: "2026-08-29T08:12:22.616Z" }
 ---
 
 # Models, Profiles, Team Defaults & Instructions
 
-Every agent run must pick a concrete `(model_id, reasoning_effort)` pair and load
-the right custom instructions before it can start. Two independent layered
-systems govern that: a **model/effort resolution chain** (team default → per-user
-profile → per-thread config) and an **instruction layering** system (per-repo
-instructions vs. per-user instructions, both subordinate to `AGENTS.md`). This
-page explains where each layer lives, how they combine, and the provider-specific
-rules that turn an abstract effort into concrete API kwargs.
+A run ultimately needs a supported `(model_id, reasoning_effort)` pair, but it also needs stable thread behavior when participants and profile settings change. The registry and resolvers make the choice safe; the factory snapshots the effective main/subagent pair and repository instructions on a thread. Sender identity, personal instructions, and PR preferences remain message-specific.
 
-Related: the run factory that consumes all of this lives in the
-[agent graph / server](../architecture/agent-graph.md); model fallback and
-per-request timeouts are applied through the
-[middleware stack](../architecture/middleware-stack.md); and how instructions and
-sender context are assembled into the prompt is part of
-[context engineering](../workflows/context-engineering.md).
+Related: [agent graph / server](../architecture/agent-graph.md), [middleware stack](../architecture/middleware-stack.md), [dashboard UI](../integrations/dashboard-ui.md), and [context engineering](../workflows/context-engineering.md).
 
-## Supported models, efforts, and the options registry
+## Registry, validation, and context windows
 
-`agent/dashboard/options.py` is the single registry of what the workspace may
-select. `SUPPORTED_MODELS` is a hand-maintained list of `ModelOption` records —
-each with a provider-prefixed `id` (e.g. `anthropic:claude-opus-5`,
-`openai:gpt-5.6-sol`, `fireworks:accounts/fireworks/models/kimi-k3`), a display
-`label`, the `efforts` it accepts, a `default_effort`, and a `supports_images`
-flag. The efforts list is per-model and non-uniform: some models omit `none`,
-Kimi K3 only accepts `low`/`high`/`max`, and only a subset advertise `xhigh`/`max`.
+`agent/dashboard/options.py` is the selectable-model registry. Each `SUPPORTED_MODELS` entry contains a provider-prefixed ID, label, accepted `efforts`, `default_effort`, and image capability; `SUPPORTED_MODEL_IDS` is derived from that list. Effort is deliberately model-specific: for example Kimi K3 accepts only `low`, `high`, and `max`, while image support is independently declared. `model_supports_effort` and `model_supports_images` should be used instead of assuming a provider-wide capability.
 
-`model_supports_effort` and `model_supports_images` gate every stored selection
-against this registry, and `SUPPORTED_MODEL_IDS` is the frozen set every
-resolution layer checks membership in. The global hardcoded fallback pair is
-`DEFAULT_MODEL_ID` / `DEFAULT_MODEL_EFFORT`, surfaced through
-`default_model_pair()`.
+`default_model_pair()` supplies the hardcoded fallback, `DEFAULT_MODEL_ID` / `DEFAULT_MODEL_EFFORT`. It defensively uses the first registry entry if that configured pair is itself no longer valid. Image-bearing dashboard messages have a separate `default_vision_model_pair()` fallback; the dashboard rejects image input for a selected text-only model rather than silently changing the requested message model.
 
-### Deprecated ids and same-provider fallback
+Context-window data is not hardcoded in registry records. `model_profile_context_window()` first uses the explicit 272k Codex overrides, then asks the relevant LangChain partner package's models.dev profile for `max_input_tokens`, then applies a small fallback map for models whose profile is unavailable. `models_with_profile_context_windows()` returns enriched copies for presentation. Construction only injects a LangChain `profile` for the Codex overrides, preventing an undercount there without claiming a canonical replacement profile for other models.
 
-Stored selections (profiles, team defaults, per-thread config, schedules) are not
-discarded when a model id disappears. `DEPRECATED_MODEL_REPLACEMENTS` maps retired
-ids onto their replacement, and `canonical_model_pair` applies that mapping,
-preserving effort when the replacement supports it. For ids that merely dropped
-out of the supported set (e.g. an Opus minor-version bump), `provider_fallback_pair`
-keeps the selection on the same provider and, where possible, the same Claude
-family, rather than silently falling through to the cross-provider global default.
+### Three kinds of non-current choice
 
-## Model/effort resolution precedence
+Do not conflate these paths:
 
-The authoritative resolution happens in the run factory in `agent/server.py`. It
-starts from the team default and overrides upward, so the **later** a layer sits
-in the chain, the higher its priority:
+* **Valid user/request choice:** a model ID in `SUPPORTED_MODEL_IDS` and an effort admitted by that model is accepted by `normalize_model_choice` and can override lower-priority choices.
+* **Explicitly deprecated selection:** IDs in `DEPRECATED_MODEL_IDS` are not selectable. There is currently no implemented canonical replacement: `DEPRECATED_MODEL_REPLACEMENTS` contains empty placeholders and `canonical_model_pair()` returns `None`. Profile and response normalization remove/defer these selections; the dashboard request resolver deliberately ignores both a deprecated request and its profile, using the team default. Team-setting validation clears a deprecated pair before validating it.
+* **Unsupported stale selection:** an ID not in the registry but not explicitly deprecated can use `provider_fallback_pair()`. It selects the first supported model on the same provider, preferring the same Claude family, preserves a compatible effort (including Gemini `none` to `minimal`), otherwise uses that option's default effort. Unknown or malformed providers have no such fallback and defer to the global default at team-default resolution.
 
-1. **Team default** — `get_team_default_model("agent")` seeds `(model_id, effort)`
-   for the main model and its subagent.
-2. **Per-user profile override** — if a triggering `github_login` resolves to a
-   profile with a valid `(default_model, reasoning_effort)`, it replaces the team
-   default (and by default drives the subagent too, unless the profile sets its
-   own subagent pair).
-3. **Stored thread settings** — a thread that already has a `model_id` reuses it.
-4. **Per-thread run config** — an explicit `configurable.agent_model_id` /
-   `agent_effort` is the one thing allowed to move a thread off its stored
-   settings; the new choice is then persisted back onto the thread.
+This distinction is important when retiring a model: adding an ID to `DEPRECATED_MODEL_IDS` means it must defer, not that it is automatically migrated. Add a real mapping and implementation before documenting a canonical replacement.
 
-`agent_overrides.resolve_agent_model_id` documents and implements the same order
-(`per-thread → profile → team default`) for callers that only need the model id,
-and the dashboard's `thread_api._resolve_agent_model_choice` applies the identical
-chain for interactive selection.
+## Resolution and thread lifecycle
 
-<!-- openwiki: mermaid parse failed and this diagram was converted to a text fence so it does not break rendering. Fix the diagram source and restore the mermaid fence. Parser error: Heuristic: an unescaped angle bracket inside a label breaks rendering; rephrase the label. -->
-```text
+Team defaults are one LangGraph Store record, key `"default"` in `["team_settings"]`. Reads merge it over hardcoded settings and fail soft on Store errors. Defaults are separately resolved for agent, reviewer, and chat; chat inherits the agent setting when unset, grouping inherits reviewer-subagent when unset, and title generation has its own default. `_resolve_default_pair` guarantees a valid team-derived pair through valid pair → same-provider stale fallback → global fallback.
+
+Profiles are records in `["profiles"]`, keyed by GitHub login. They include main and optional subagent model pairs plus repository and PR preferences. Profile reads used while starting a run are fail-soft; dashboard CRUD reads surface Store failures. OAuth credentials intentionally live in `["oauth_tokens"]`, so a profile write cannot overwrite a concurrent encrypted-token refresh.
+
+```mermaid
 flowchart TD
-  T["Team default<br/>get_team_default_model(agent)"] --> P{"Profile override<br/>valid and present?"}
-  P -- yes --> PU["Use profile<br/>default_model/reasoning_effort"]
-  P -- no --> TU["Keep team default"]
-  PU --> S{"Stored thread<br/>model_id set?"}
-  TU --> S
-  S -- yes --> SU["Use stored thread settings"]
-  S -- no --> SK["Keep resolved so far"]
-  SU --> C{"Explicit per-thread<br/>agent_model_id valid?"}
-  SK --> C
-  C -- yes --> CU["Use per-thread choice<br/>then persist to thread"]
-  C -- no --> CK["Keep resolved so far"]
-  CU --> G["gate_fable_model"]
-  CK --> G
-  G --> M["provider_model_kwargs + make_model"]
+  Team["Team main and subagent defaults"] --> Profile{"Thread has model snapshot"}
+  Profile -- "no" --> ApplyProfile["Apply sender profile pair if valid"]
+  ApplyProfile --> Request{"Valid explicit request pair"}
+  Profile -- "yes" --> Stored["Use stored thread pair"]
+  Stored --> Request
+  Request -- "yes" --> Requested["Use requested pair"]
+  Request -- "no" --> Resolved["Keep selected pair"]
+  Requested --> Persist["Persist thread settings"]
+  Resolved --> Persist
+  Persist --> Gate["Apply Fable gate"]
+  Gate --> Build["Build main and subagent models"]
 ```
 
-Resolution precedence: each lower-priority source is overridden by a valid
-higher-priority one before the Fable gate and model construction.
+The resolution path for an execution run. A thread snapshot takes precedence over a profile; a valid explicit request is the only normal way to replace it.
 
-Every layer that produces a default runs its candidate through
-`_resolve_default_pair`: use the pair if it is supported, else the same-provider
-fallback, else the global default. This is why the factory always ends with a
-valid, constructible pair even when the store is stale or a selection is unknown.
+In `get_agent`, a new non-local thread starts from team main/subagent defaults and applies the triggering sender's valid profile pair (a main override also seeds the subagent unless an explicit profile subagent pair exists). Once a thread has `model_id`, the factory does not load a profile for model selection and uses its stored main/subagent settings. A valid `configurable.agent_model_id` plus `agent_effort` overrides either state, then the factory persists the resolved settings. The snapshot also contains repo instructions; this makes multi-party, long-lived threads stable while retaining sender-specific context per message. Store read/write failures for thread settings are fail-soft.
 
-### Where each layer's state lives
+The smaller helpers are not interchangeable with that full lifecycle. `resolve_agent_model_id` resolves an ID in per-thread → profile → team order for callers without the stored full pair. The dashboard new-thread resolver uses request → profile → team precedence, applies the Fable gate, and treats a deprecated request as a request to use the team default rather than the profile.
 
-- **Team defaults** live in a single LangGraph Store record keyed `"default"` in
-  the `["team_settings"]` namespace (`agent/dashboard/team_settings.py`).
-  `get_team_settings` merges the stored record over hardcoded defaults and is
-  deliberately fail-soft: an unreachable store degrades to defaults rather than
-  failing every run. Distinct roles resolve independently —
-  `get_team_default_model` handles `agent`/`reviewer`/`chat` (with `chat`
-  inheriting the agent default when unset), and there are dedicated resolvers for
-  the diff-grouping pass and the thread-title model.
-- **Per-user profiles** live in the `["profiles"]` namespace
-  (`agent/dashboard/profiles.py`). Profiles hold `default_model`,
-  `reasoning_effort`, an optional subagent pair, and non-model preferences such as
-  `default_repo` and `draft_prs`. `agent_overrides.load_profile` reads them
-  fail-soft on the run-start path (a store blip costs the run its per-user
-  overrides, not the run itself), while dashboard reads use
-  `profiles.get_profile` so failures surface.
-- **Per-thread config** arrives on the run's `configurable` and is persisted into
-  the thread's stored settings by the factory.
+## Construction, gateway, and runtime fallback
 
-Profile writes are split from OAuth token writes on purpose: user-editable
-settings live in `["profiles"]` and the encrypted GitHub token lives in
-`["oauth_tokens"]`, so a profile save and a concurrent login/refresh cannot
-clobber each other's fields.
+`provider_model_kwargs` converts the resolved abstract effort into provider API arguments: OpenAI gets `reasoning` (with `summary: "auto"` except `none`), Anthropic gets adaptive summarized thinking and `effort`, Gemini 3 gets `thinking_level`, Fireworks gets `model_kwargs.reasoning_effort`, and Baseten accepts `reasoning_effort` for `low`, `high`, or `max`.
 
-## Reasoning effort → provider kwargs
+`make_model()` applies six retries and a 600-second request timeout for each shipped provider prefix, then caches the constructed model by model, gateway mode, max tokens, frozen kwargs, and event-loop identity. `close_cached_models()` clears and closes that cache. OpenAI uses the Responses API with `store: false`, `output_version: "responses/v1"`, and encrypted reasoning content; when direct OpenAI has no API key, desktop OAuth can supply the model. Direct Baseten is OpenAI-compatible but requires `BASETEN_API_KEY` and its base URL.
 
-An effort string is abstract; each provider expresses reasoning differently.
-`agent/utils/model.py` translates a resolved effort into provider-specific kwargs
-via `provider_model_kwargs`, which dispatches on the model id's provider prefix:
+Gateway routing is tri-state: an explicit team boolean wins, while `None` inherits `LANGSMITH_GATEWAY_ENABLED`. When routable and credentialed, gateway overrides replace direct `base_url`, API key, and OpenAI Responses-API selection; unavailable gateway routing logs and continues directly. Separately, `ModelFallbackMiddleware` receives `LLM_FALLBACK_MODEL_ID` if set, otherwise an Anthropic/OpenAI cross-provider counterpart. Google and other nonconfigured providers do not silently cross-route.
 
-- **OpenAI** (`openai:`) → `openai_reasoning_for` returns a `reasoning` dict.
-  Every non-`none` effort requests `summary: "auto"` so the Responses API emits
-  visible reasoning text; `effort: "none"` disables reasoning and attaches no
-  summary.
-- **Anthropic** (`anthropic:`) → `anthropic_thinking_for` sets
-  `{type: "adaptive", display: "summarized"}` (so summarized thinking is returned
-  rather than the default omitted display), and `anthropic_effort_for` passes the
-  effort through when it is one of `low/medium/high/xhigh/max`.
-- **Google Gemini 3+** (`google_genai:` and `is_gemini_3_family`) →
-  `google_thinking_level_for` maps effort onto `thinking_level`
-  (`minimal/low/medium/high`, collapsing `high/xhigh/max` to `high`).
-- **Fireworks** (`fireworks:`) → `fireworks_reasoning_effort_for` sets
-  `model_kwargs.reasoning_effort`; the per-model `efforts` lists in `options.py`
-  gate which values can reach it.
-- **Baseten** (`baseten:`) → passes `reasoning_effort` through for
-  `low/high/max`.
+Fable is a workspace-wide ZDR gate, not a registry filter. When `fable_enabled` is false, `gate_fable_model` changes a Fable selection to a supported non-Fable Anthropic pair while preserving compatible effort. Team-setting validation also rewrites Fable defaults when disabling the toggle. The factory gates main, subagent, and title models after saving the ungated thread selection, so toggling the policy applies to existing threads too; the dashboard selection path gates as well.
 
-## Model construction: `make_model`
+## Instruction stores and authority
 
-`make_model(model_id, use_gateway=..., **ModelKwargs)` builds the actual chat
-model via LangChain's `init_chat_model`, applying provider-specific wiring:
+Repository custom instructions are admin-authored records in `["agent_instructions"]`, keyed by `owner/name`. On a new thread the factory resolves them for the effective repository and snapshots them with the thread; `construct_system_prompt` renders them as **Repository-specific Custom Instructions**, giving them shared system-prompt scope for the thread.
 
-- **Retries and timeout.** A default `max_retries` of `6` is applied (higher than
-  the Anthropic SDK default so a 529 burst gets a fair chance before fallback),
-  and a per-request `timeout` of `600s` is set for the known provider prefixes so
-  a stalled connection becomes a retry instead of a wedged run.
-- **OpenAI Responses API.** OpenAI models are configured to use the Responses API
-  with `store: false`, `output_version: "responses/v1"`, and
-  `include: ["reasoning.encrypted_content"]`. Desktop OpenAI OAuth is used when no
-  `OPENAI_API_KEY` is set and the gateway is not applied.
-- **Baseten.** Routed as an OpenAI-compatible provider; when the gateway is off it
-  requires `BASETEN_API_KEY` and points at the Baseten base URL.
-- **Context-window overrides.** `model_profile_with_context_override` injects a
-  `profile` with the Codex context-window overrides (e.g. 272k for GPT-5.6
-  variants) so LangChain's bundled models.dev profile does not undercount.
-- **Caching.** Constructed models are cached keyed on `(model_id, use_gateway,
-  max_tokens, frozen kwargs, event-loop id)`; `close_cached_models` tears them
-  down.
+Personal instructions are separate `["user_instructions"]` records keyed by GitHub login and capped at 20,000 characters. They have their own store because both the Profile UI and `save_user_instructions` can write them without clobbering profile fields. During preparation, the factory retrieves the triggering user's text and passes it to `construct_sender_context`; the rendered sender-context message scopes it to that sender and that turn only.
 
-### Gateway routing
+The prompt states the conflict order: `AGENTS.md` > repository custom instructions > user-level sender instructions. Environment instructions are also system-prompt material but explicitly yield to repository instructions and `AGENTS.md`. `AGENTS.md` must be read after checkout before other work, and sender context must never be carried to another participant's turn.
 
-Whether a model is routed through the LangSmith LLM Gateway is a tri-state:
-`resolve_gateway_enabled` treats a team `gateway_enabled` of `True`/`False` as
-authoritative and `None` as inheriting the `LANGSMITH_GATEWAY_ENABLED` deployment
-default (`gateway_env_default`). When enabled, `gateway_overrides` supplies
-`base_url`/`api_key`/`use_responses_api` that override the direct-provider
-defaults. `make_model` resolves the deployment default itself when `use_gateway`
-is `None`; async callers pass the team-resolved value.
+## Focused regression coverage
 
-### Cross-provider fallback
-
-`fallback_model_id_for` returns a **cross-provider** fallback for the primary:
-Anthropic primaries fall back to OpenAI and vice versa, and it returns `None` for
-providers (Google, local, self-hosted) that should not be silently re-routed off
-their host. The factory wires this into `ModelFallbackMiddleware` (see the
-[middleware stack](../architecture/middleware-stack.md)), honoring an
-`LLM_FALLBACK_MODEL_ID` env override first.
-
-## Fable (ZDR) gating
-
-`anthropic:claude-fable-*` models are gated by a workspace-wide `fable_enabled`
-team toggle. `gate_fable_model` swaps a resolved Fable id for a safe non-Fable
-Anthropic model (via `fable_disabled_fallback`) whenever Fable is disabled but a
-Fable id reached the point of construction. This gate is applied at **every**
-model-construction entrypoint — the run factory applies it to the main, subagent,
-and title models after all precedence resolution, and the dashboard applies it in
-`_resolve_agent_model_choice` — so a disabled Fable model can never reach
-`make_model` regardless of which layer selected it.
-
-## Two instruction stores
-
-Custom instructions come from two independent stores that attach to a run at
-different points, giving them different scope and lifetime.
-
-### Per-repo instructions (system prompt)
-
-`agent/dashboard/agent_instructions.py` stores admin-authored, per-repository
-instructions in the `["agent_instructions"]` namespace, keyed by `owner/name`.
-For a run, the factory resolves the effective repo and loads
-`get_repo_agent_instructions`, storing the text as the thread's
-`repo_instructions`. It is rendered into the **system prompt** via
-`_render_repo_instructions_section` (`agent/prompt.py`) as "Repository-specific
-Custom Instructions" with the same authority as the system prompt. Because it is
-part of the system prompt, it applies to the whole thread, not a single turn.
-
-### Per-user instructions (sender message)
-
-`agent/dashboard/user_instructions.py` stores per-user instructions in the
-`["user_instructions"]` namespace, keyed by GitHub login (capped at
-`MAX_USER_INSTRUCTIONS_CHARS = 20_000`). These can be edited in the dashboard
-Profile tab **or** written by the agent itself via the `save_user_instructions`
-tool, which is why they live in their own namespace rather than on the profile
-record — so agent-written updates and dashboard saves cannot clobber each other.
-They are attached to the **triggering user's message** through
-`construct_sender_context` and rendered by `_render_user_instructions_section` as
-"Sender's Custom Instructions (user-level)", explicitly scoped to *only this
-turn*.
-
-### Conflict rule
-
-The layering has a strict precedence for conflicts, stated in the prompt text
-itself:
-
-- `AGENTS.md` (read from the repo at runtime) is the highest authority; the system
-  prompt tells the agent its contents override defaults with the same authority as
-  the prompt.
-- **Repository-specific custom instructions** are mandatory but yield to
-  `AGENTS.md` on conflict.
-- **User-level (sender) instructions** yield to *both* repository instructions and
-  `AGENTS.md` on conflict, and apply only to the current turn.
-
-So the effective ordering is `AGENTS.md > repo custom instructions > user-level
-instructions`. Repo instructions ride in the shared system prompt; user
-instructions ride with the sender's message and are per-turn and per-user.
+`tests/models/test_model_fallback_resolution.py` covers registry membership, deprecated deferral, same-provider stale resolution, context-window discovery/enrichment, profile/team normalization, and Fable gating. `tests/dashboard/test_dashboard_thread_api.py` covers request/profile/team precedence, deprecated-request behavior, and image capability enforcement. These are the most relevant tests when changing options or selection behavior.

@@ -1,6 +1,6 @@
 # Files
 
-- [Agent Graph & get_agent Factory](agent-graph.md) - Per-run assembly of the Open SWE main-agent graph, including execution gating, thread-scoped model and backend selection, tools, subagents, prompt preparation, and ordered middleware.
+- [Agent Graph & get_agent Factory](agent-graph.md) - Per-run assembly of the Open SWE main-agent graph. Covers the execution gate, thread-scoped models and sandbox, state-aware plan-mode tools, subagent isolation, and middleware ordering contracts.
 - [Middleware Stack](middleware-stack.md) - The ordered LangChain/Deep Agents middleware chain that wraps every model and tool call for the Open SWE agent and reviewer, and what each hook does.
 - [System Architecture Overview](overview.md) - High-level map of the Open SWE runtime - the five LangGraph graphs, the FastAPI webapp and dashboard router, the per-thread sandbox layer, and the web/desktop UI, and how invocation surfaces flow through them.
 - [Reviewer & Review-Style Analyzer Graphs](reviewer-and-analyzer.md) - How the read-only reviewer graph reviews one PR through a durable findings model and how the analyzer graph learns a per-repo review style in bootstrap and nightly continual modes.

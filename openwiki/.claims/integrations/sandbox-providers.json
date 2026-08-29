@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1c8813b0dab2b8e45c54e8ace303de26a99a6c984fe68494038c97f967906fc3",
+  "pageVersion": "sha256:63d33086e76a948f22f109da5b12475e14c9d644f5119a7d65bfbb6c240c52ce",
   "claims": [
     {
       "id": "claim_891b77550a3f45fba188f6301b4029e1",
@@ -178,25 +178,29 @@
     },
     {
       "id": "claim_63a5bbba7bb34ec09fdd8b0e320d4bf3",
-      "statement": "LangSmith provisioning runs async via AsyncSandboxClient and the resulting AsyncSandbox is converted with to_sync() and wrapped in TimeoutLangSmithSandbox so it satisfies the sync SandboxBackendProtocol the agent's tools expect.",
+      "statement": "LangSmith provisioning runs asynchronously through AsyncSandboxClient, and the resulting AsyncSandbox is converted with to_sync() before wrapping in TimeoutLangSmithSandbox; command execution on that wrapper is async-only through aexecute().",
       "evidence": [
         {
-          "resource": "repo://agent/integrations/langsmith.py#L739-L797",
-          "version": "repo-lines-v1:sha256:18e1c78d64b25124db4d805aedd031d83de20fff8a999ecffe871972ec451830:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjZWRkYWQ4Y2VjMTllNzk4ODIxNWNmMzlhMGE0NTM2NTIxMTlhZmNmMzk1YzQxODE0MjEzM2FmZjNiMGM2ZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwMWFjM2NmYzUzM2EzYjRkNjFlN2E5N2NmYmZmNGFjNjlkNWVjNjA5OWRlYTEzNjI1N2ZjYzRiOTM3MDJlNzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzMzg0YTk1MTc4MTI4YzBiZWE0ODQ0NmNiMDk4YzgxMjNlZjBiZjA2M2M1ZTY0Njc3ZjYxMDU1MWYyNzZiZWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://agent/integrations/langsmith.py#L642-L681",
+          "version": "repo-lines-v1:sha256:6ee5da3bc02ec4140f2a8495274f303400796ebbeca650a3e473a967550d66e6:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3MGNiMjJjYTMzNzY1M2E1MGNkYmQwMmVkZDRiNmM3NTY5NGYwMzRmY2Y5YzA4MjYwN2NiNWM2OTA4YjZhMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMjAxMjI0NWJjNTVhNWRhMGZhZjY3NzZiZWFiNWFmNDU1MjBhZjJlYWE3MmI2MDc4YTI1ZjQwZWI5YjIyZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZhMDJjOWRkNTQyMDRmNjU4NWMzMjI1YjM4ZjczMWFhNDlhNTBlZTU1MmU4YzAyYjMwMTZjY2ZjNmQwNThhZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2NzRkYjExMzM5ZjIxMzk1NDM4ZGU5MzkxOGY1YmJmMjc0ODU3NDE3Yjg4NTEyOGFhODUwYTg1MGExNTE0MDYifQ"
+        },
+        {
+          "resource": "repo://agent/integrations/langsmith.py#L765-L809",
+          "version": "repo-lines-v1:sha256:350abfef728b59af2c675717b3e02fbce890b1c210d9fcf4deda1567551b54d0:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU0ZjA2ZDdhMWI0Mzc2MzM5YmE4ZmYzOTljYzdlNDBmY2ExZjJjNDY0MGFhNWE2NTdmYWJmY2Y4M2M4ZWE2OTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwMWFjM2NmYzUzM2EzYjRkNjFlN2E5N2NmYmZmNGFjNjlkNWVjNjA5OWRlYTEzNjI1N2ZjYzRiOTM3MDJlNzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2ZmVhZDY5N2ViNDM0Y2ExM2JlYzIzNmUwNTUzMzdkNDlhNzU2ZjI1MTI4NzZkOWQ0ZGQwNTg3NDc0NWM0NTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     },
     {
       "id": "claim_be46cd1b84f1496ab25623e51a935623",
-      "statement": "TimeoutLangSmithSandbox enforces a client-side execution deadline (the command timeout plus SANDBOX_EXECUTE_CLIENT_GRACE_SECONDS) by driving a non-blocking command handle, killing the command and returning a timed-out result if the dataplane never emits an exit frame, and falling back to the base HTTP execute path on WebSocket connect failures.",
+      "statement": "TimeoutLangSmithSandbox.aexecute() starts a non-blocking WebSocket command and enforces a client deadline of command timeout plus SANDBOX_EXECUTE_CLIENT_GRACE_SECONDS; on client expiry it best-effort kills the command and returns exit code 124, while WebSocket setup or stream failures fall back to the base HTTP execution path.",
       "evidence": [
         {
-          "resource": "repo://agent/integrations/langsmith.py#L108-L112",
+          "resource": "repo://agent/integrations/langsmith.py#L109-L113",
           "version": "repo-lines-v1:sha256:4560daa5ba15989cc2193bbb728a9293480a9b9847f4cd644d944cdd3666d9ac:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDUwN2ViMzc5NTg5MDQ1YTBlOTM2OWU1NTNmOTIzODJiYmU4YmNjZWJjYTMxNDMzYzY3NjE0YjlhZTBhODE1MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmQyZmExYjE2YTVjYmMxZTE1N2JjYWRhMGU1YzZhNGNjNTUyMzhmZjlhMTY5NDcyM2E1Njg3ZThjMTJlNDFlMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzk5YmEzZDEyZjEwOTk1MTNjOGM0YTYxNjU3YTcyNTE0MWM0NWIxMTNhYmUxZDA2MjIzOTAyNWZhNGYwMzZiMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODkzZDhkNDc3NmRiMzhkOWRhZTMyM2Q1NGE5N2MzMWJiNmE5Yzg3ZTczZTZiMjQwYjg4YTA3MDgzZWZiZWI2OCJ9"
         },
         {
-          "resource": "repo://agent/integrations/langsmith.py#L585-L669",
-          "version": "repo-lines-v1:sha256:4ec4ee8c0161cf6b9e8e8e33a27aa970075f1a68a27dc89dcef513fb1ad9cc12:eyJzZWxlY3RlZExpbmVDb3VudCI6ODUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiZGZlMDFjOTNlMWJmOTNiNjlmZmFmNzgxZWU4MTk2MDAyMmFmZGFlMDEzNGM1YWYxZTM2ODk3NGQyNjJhZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMjAxMjI0NWJjNTVhNWRhMGZhZjY3NzZiZWFiNWFmNDU1MjBhZjJlYWE3MmI2MDc4YTI1ZjQwZWI5YjIyZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxNWY2YWE3OTAyMzE4MmE2NzYzNDRhMmQ5YmZhNDdkNDk5MjViY2M1OTYwYThlOGE5NGQxMjE0ZWY4N2UyZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2NzRkYjExMzM5ZjIxMzk1NDM4ZGU5MzkxOGY1YmJmMjc0ODU3NDE3Yjg4NTEyOGFhODUwYTg1MGExNTE0MDYifQ"
+          "resource": "repo://agent/integrations/langsmith.py#L586-L681",
+          "version": "repo-lines-v1:sha256:d625d1c335c20f5ddd3f48d7762c1df3f2368f42b6caf160038319b77f508fbc:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiZGZlMDFjOTNlMWJmOTNiNjlmZmFmNzgxZWU4MTk2MDAyMmFmZGFlMDEzNGM1YWYxZTM2ODk3NGQyNjJhZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMjAxMjI0NWJjNTVhNWRhMGZhZjY3NzZiZWFiNWFmNDU1MjBhZjJlYWE3MmI2MDc4YTI1ZjQwZWI5YjIyZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxNWY2YWE3OTAyMzE4MmE2NzYzNDRhMmQ5YmZhNDdkNDk5MjViY2M1OTYwYThlOGE5NGQxMjE0ZWY4N2UyZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2NzRkYjExMzM5ZjIxMzk1NDM4ZGU5MzkxOGY1YmJmMjc0ODU3NDE3Yjg4NTEyOGFhODUwYTg1MGExNTE0MDYifQ"
         }
       ]
     },
@@ -319,10 +323,42 @@
           "version": "repo-lines-v1:sha256:7880fab8b0471cb8a66676e2e2c05afc856598ea3c82039af4f4ed1f1deb4f39:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhZGIzNDBlOGM2YThiZTg3ZDg5NzMzMmJhYTEwM2QwNzAzODhjNmIyZTdjMjY4NDM0OWZhOGVhODY0Mzk2NjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5M2FlZjc3MzgzNmJlMWNkYTMwZDIwZTMwYjBhZGEyNjEzZjIyMWU1MTY5NGY3YmYyMTQyMzhjMTI1ZTg3MGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJmOGI4NmIwYjg5YzkzMjgzZmQyZTY5NTE3M2UzYWZjODdlNGQ4YzFkY2JmZjU5NjZhYzFmYzdmZjBjMDJlOGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAwMWYyZWMxNzU5M2MxMDU0ZWI0NjM2N2Q4NDUzZWYyNGExNzNjZTk2YjcxMTdkOTFmOWE2OGQ0NGZlZjhiMDEifQ"
         }
       ]
+    },
+    {
+      "id": "claim_264e9cb3d81c4386b05e416b0069dc5a",
+      "statement": "LangSmith startup validation warns when no default snapshot is configured, and rejects invalid integer resource settings, negative lifetime controls, and malformed SANDBOX_CREATE_EXTRA_JSON.",
+      "evidence": [
+        {
+          "resource": "repo://agent/integrations/langsmith.py#L141-L155",
+          "version": "repo-lines-v1:sha256:d0e3f477e10f43b80604657f845904aac579d7d7c2b3fd65e3e524d9a09cc1d5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRmNjBmNmQ5Mzk4MjJmYjQ0OTQyMDU5Yzc3OWE2NWRiOWNhODQ3N2E0ODU3ZGFiMGE1ZWIxMmNlYTMyZDQxNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxZTFlMWVmZmE4MjYzMDhiZWY0MzRkNGYxZWYyMTRhZWQ0ZDBlYjBiOWNhNThkMjU0YTcyNzkzYTg2MjE3MGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjYzRhN2QxY2M3OTZhYmEzZTQ2NzIzMzI3ZjUxN2U5ZjgxMTk4MmQyNTBmMDcwMjk4NmU0YjU3NjRhZDk1ODkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ4YjdmMzAyNWNiNDMyZGU3OWNhYTIyMWZiYTBkNWYzMjk1NjJmZGE0OTYyYmZhYzQyNmNhMTRkOTU5NzI0NmUifQ"
+        },
+        {
+          "resource": "repo://agent/integrations/langsmith.py#L714-L749",
+          "version": "repo-lines-v1:sha256:d57ae9fb8d40fd1f1f378b04ae1a959fed8ab9fd271813a481472e9d2a4bb3fd:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMGI0NTNmNWUwYzkyZDVmNmMyNTFhNWVhMTk2MGQ3MmYzYmQwNzk1NmFlODU3ZGEyMGUzMWE4OGM1NTk2OWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlZDhhZGJmMGNhMjVhNmFlYWI4MDU5ZmQ5MzAyNDcxZTE1ZDI4OGUwNDBjYzAyMTQ1YWViNTJhMDQ0MzZhYWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiOGY3ZWEyNDY5Zjg1OWQ5NThiMjk1ZjY2NWQ5MjQ0ZTg4YWQzZGU1MjM0YzFjYjRjMDM1NjlkNmRlNWZmMzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5YmI0NzMyNTg0ZmM2NjJmMTc0YTkwMDRlNWZhYTMyODhiYTRjZmY5ZGY3OGE0OTAzZWRjYTE1NDhlZDY0ODMifQ"
+        },
+        {
+          "resource": "repo://agent/integrations/langsmith.py#L98-L106",
+          "version": "repo-lines-v1:sha256:dc123c4ac5fc918f8b2ed003975d63c70e123d5ed29a8e77db7769a5ab010b96:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjljODIzZjE0ZjViZThhZjVlM2JlNWQ0ODE1OWYzMDVmYmFhMDYzOTFhMTZkOTk5ODM3M2U1ZGNhZTQ3Y2E2NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2I3ZWM1NmI1NTY3YTI5OTlmYmRlYzQ3OGMzNGNiNDFhMjViZDcyYTRmMjk0MTFmZjIwYzc0YWQyMGU3OGMxZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTA3OWQ0M2UxM2U1NDQ4ZWFiNWE5NWQxOWNlZDFmM2ZjODkwMWQzNGUyMzk1ZTMxNWFiYzdjYjg5Y2JhOTJlNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmIyZWY0ODdhZmYzZDVlZmY4OTViYzg1NWE4MWMwZWQ0OTg2NWI3MGM0NmRkNWY2YjcwODYyNGUyYTNjZmFiZiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_d1afed5276d54041a702db349dc6cd6c",
+      "statement": "LangSmith command execution retries only SandboxRetryableConnectionError, which denotes a rejected WebSocket upgrade before the command frame was sent, using at most four attempts with exponential backoff and jitter.",
+      "evidence": [
+        {
+          "resource": "repo://agent/integrations/langsmith.py#L645-L654",
+          "version": "repo-lines-v1:sha256:9ed1d32f678b42fecee7f8c9476098d5a72d792d06dbc9fc2c23992231af8d93:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4ZWQyOTAyMWJmMTExOGE4MzdhY2RjZGNkYzk0MGI1YTczOTVmZDdlNzExNmMwMmRjMGUzNzg3ZjRmMWQ4NjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjZWJmZjk2MDdjZDM2MmRjMjAwZTEyOTVkYmMzOTAwNjNkZTgxZTcwNTJkZWJmZDE4OWVmOWI4OTQ2YTQzNzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQwM2Y1MWQwMTRmYTlmODNkZDliYmRhYmNiNTY5YjAzYWNmNWY0ZDY1M2JmNTljZDQwZjI2MDA0Y2U3Nzc5NGMifQ"
+        },
+        {
+          "resource": "repo://agent/utils/sandbox_retry.py#L13-L61",
+          "version": "repo-lines-v1:sha256:b8d088f800734d4aea1fdf4c3a07a974faf37c5e42dbc98056a091e22ddb261c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5MGE0YWJjODc4MzhkNzc1MjhhZjBkZmQ4ZGQ0YWQxNjcxMTZkZTNiODg3YjJhZTkxMGNiOTJmMzc3ZjgxODQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0NjBhYjY1MzNjMDU4N2ZjOTNmOTBlMzIyYTA4M2U2MzI5ZDZiYTUyYTVmNzYwZTczNDhkMmQzZDQ0MTk5NmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU1YzFjNDYyZTJhMzlkNzQ3NTlmNWUxYjEyNmY3NjgzYTJiNzMwMTE4ZTE4ZjUxMjJiMDhjZWRlZWI2NTBlMjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.4.2",
-    "at": "2026-08-27T06:27:22.313Z"
+    "at": "2026-08-29T08:12:22.616Z"
   }
 }

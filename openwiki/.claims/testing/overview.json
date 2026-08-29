@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9a96d4d6e16f779348ea70eb41363a78bf81f29aa7ba6984e2327a0ff7f4883b",
+  "pageVersion": "sha256:b513059fba512fc95cb55c9fd08977d74ab40f08d2a043e0a8c41c24ea3b5d77",
   "claims": [
     {
       "id": "claim_9a77e9c5301a46b8bbd02832b9de5a90",
@@ -80,7 +80,7 @@
         },
         {
           "resource": "repo://tests/dashboard/test_dashboard_thread_api.py",
-          "version": "repo-file-v1:sha256:1f135cdf3b9f6968ec5853dec20d687ef01e2903f1fae41e0e69a5bd624b3de9"
+          "version": "repo-file-v1:sha256:9fdd9477ef165103dd23e3d3e8289b8b85b25c8912dd13433bc4857a29e4b185"
         },
         {
           "resource": "repo://tests/e2e/playwright.config.ts#L9-L12",
@@ -100,7 +100,7 @@
         },
         {
           "resource": "repo://tests/sandbox/test_sandbox_state.py",
-          "version": "repo-file-v1:sha256:125fa596927b23ac42778e1a84ae20bba3593d0c25f4c75bd891365480e8faef"
+          "version": "repo-file-v1:sha256:bebe39f4728bb9fa73ea2e653a752d82b1d84442daec5e1714c6e07dad413a51"
         },
         {
           "resource": "repo://tests/webhooks/test_completion_webhook.py",
@@ -294,7 +294,7 @@
       "evidence": [
         {
           "resource": "repo://tests/dashboard/test_dashboard_thread_api.py",
-          "version": "repo-file-v1:sha256:1f135cdf3b9f6968ec5853dec20d687ef01e2903f1fae41e0e69a5bd624b3de9"
+          "version": "repo-file-v1:sha256:9fdd9477ef165103dd23e3d3e8289b8b85b25c8912dd13433bc4857a29e4b185"
         }
       ]
     },
@@ -325,10 +325,86 @@
           "version": "repo-lines-v1:sha256:a8c0823f981eeace3b2bd3fb6418aa39af67b731622181f254fadfe56bdb9047:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzg3ODMxNWI0NDQ1Mjc4MWZiODdjMjc2MWRmYmY2NzY5MWIxNjc1YTY0NzdmOTgyYzFhNzA1YzdmMzVhZGQ3NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDgwNmNjMmE5ZjNmMzA0ZTYyYjcwOWM3ODU1ZTQzMjE2MmY4ZTAwNmNhMjljNTY2YjdhOTQ1Y2QzZjBmZmQ3ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjMxNGFmZDdhMTNlNDE1MjgzOTU3NTVjYTc4NzJkMWQzYzUzMTk3NjMxZGRmY2ExMzFmZDc5NGE3M2JiZWJkYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTU2MDgxNzk5NTJlNTg5NDczZTM0YWZlNWQzMDA5NDQ1MWZkYTVkZDk2MGFlMDE0Y2EyZGEwMTEzYjQwMWZhNiJ9"
         }
       ]
+    },
+    {
+      "id": "claim_81c18a9958154db08d817a762858f60d",
+      "statement": "SandboxBackendProxy subclasses BaseSandbox so FilesystemMiddleware recognizes it as capture-at-source capable; its asynchronous offload method delegates capture path, inline/capture byte limits, and timeout to a capable backend, but uses plain execution and reports offloaded=False when that capability is absent.",
+      "evidence": [
+        {
+          "resource": "repo://agent/utils/sandbox_state.py#L287-L316",
+          "version": "repo-lines-v1:sha256:7ab3b6f157a62afb425e852b198784d1bc701931479814687dfbbc14e818e933:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3YmIxOTBkZGZmNWFiMTYxY2E3MjAyYjhhMzUxZGQ1YTEwNmRhMGUyNTc1ZmY5NzdhMTY5NGRiNDcxMzY3OTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5ZjA2ZWQ5NTJmYjhiMTViMjI5NGQ5NTIxMjVkMTI2ZmRkYWIwYjE0NWUzYjIwNmRhMjRmNjc2MTI3Y2Q1OWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY2NmQ5NzQ4ODMyZTAwZjkxYzhjMzkzMjUwZmRlOGNmZWJkYTc2YjlhMGRmODhhZmEyM2QzN2YxM2Q1ZDljZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQwMjE3NjhjNTk3MTU2OGZkYWVlZTdiYzZkODU5ZTM2YjY3ZGY3NjI0YmM2MGFlMTQyMjE4MzIyOTExZDRhYWQifQ"
+        },
+        {
+          "resource": "repo://agent/utils/sandbox_state.py#L53-L61",
+          "version": "repo-lines-v1:sha256:26466a8c75330899dbb9ca6605cdb7d1e06cf7bdac2c139996a9023e5732deb0:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDQyM2NlZWQ3NTE5NDU0NjI3YWI5MmM2ODY5MTRjYjBmNDA5YTg1MGFjNDdiYzRhN2Q2ZTExNDE2MDRmZTlkYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTZhNzE1MjU3MmVlODRmMTA5MDZjNzRiOWYyYTkyNDM0ZGRhYjBlM2M0MjgxM2IwNGU1OTdlZmNlYzk1MWIyNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTc4MmUxZmU0MTU3YThmNWM5MTU2NTM0YjExN2E0OGNlZGNhMmNkMmI1NDc2MDQzZjBjOTlmN2UyODM1ZWZhNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDMzMTA5NWQ1ZmQ5NDk3ZjQzZGQ2OTAxYTkzZjc0M2JiNjU1NTA2YTA1MGUxNWMyODE1YmYxYzlkNGYxMzI5OCJ9"
+        },
+        {
+          "resource": "repo://tests/sandbox/test_sandbox_state.py#L79-L117",
+          "version": "repo-lines-v1:sha256:be2d92f781f350924c734fa9e8113a6632d6347467df434a0b1706110c1855ea:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjNTBhYWM1N2U5OTYwNDNiYzI4MzY1YjI2M2UyZjU3MWZkZDA4MDc0YTZmZTA0YTcyMjNkMTE5YWVmMzQ5ZTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhNTJiNzIzZjRkMTgwN2E5M2E2NDJmNjg4MzVhOTNjYjgyNTc0ZmZiYTUwYTk3YWQ4MDdhMzZmNmM3NzQwYTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzZGYyYWNmMDZlOGMzZjAzYzcxMzVjNmU4YWM1YTljYTU0MzJhYmUwNmE3NGFjYTBmZGQ5YTUzYTAwOGY5ODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhYjdiMjcyYWI0ZTI1MTc1YjVmZDI0YzEzY2ZlNTYzNDI1MTRjMDI3OTQ2ZjAzYjUzMDVkZjIwMzM3ODc5ZjkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0f2386968ed446f9a2035033e633344d",
+      "statement": "The sandbox-state tests establish that a stable per-thread proxy shares a single reconnect among concurrent callers, preserves a registered reconnect callback, shields shared startup from waiter cancellation, retries a failed startup, and lazily reconnects from thread metadata when necessary.",
+      "evidence": [
+        {
+          "resource": "repo://agent/utils/sandbox_state.py#L140-L186",
+          "version": "repo-lines-v1:sha256:37492c48f344757f46b2ea0f1ae646b8e23a6009251f08a3c824abd44a250fba:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3NTM1NTE0YTI1ZjY5Nzg2MWMwNjg3NzMxZGI4Y2E5NzFiZjE1OGI2MGVhMTYwNjBmYTc4NGNiYjQwMmI4MmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmODMwZTM5NTAxMDA4NDM5NDkxYTkyMGE3M2I2YWIyMjkwZjc2N2M2NDQyY2M5NWMyY2M3YjI5NzQzNDc2NTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFhYjA3YmIyZTAxZGRkYzBiMWVlYzY2MWJmNmVkMjlmZDlkYjQwODg3OWRmZmYyOTRkY2FkMjgyYTUzNWYwMzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJlMzI0N2IzODQ5M2QxZjJhZGViMjI5ZmEwODU4NzI0MTljNTY5ODI0ZTQ3ZDU5ODA2M2U1NTBmMGU4YzliOWYifQ"
+        },
+        {
+          "resource": "repo://agent/utils/sandbox_state.py#L347-L401",
+          "version": "repo-lines-v1:sha256:7257658f3398fd2a6e1036b67e63e811a733b6a336527d83608b2daac16e875e:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4M2VjMWViNmY4YzFiY2FkNWRlNGU5NTFhZTcyZjNkY2M4ZDc3ZjU5YWNiN2U0MjBlMTFlNTI3NDJiOGJmZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3MTQxZjYwODQ5ZGNmNTQ2NTU5MGNkN2Y3MGYyYWYxM2I4NzI4ZDExNDIxMWFkNjA2OGM3ZDdjZTA0YjlkNTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkYjkwMzU4Yjg4Mjk4YWZjOGYxMzhkYTFkMmNkMjg2YzM0YjhhMTBjMDNkMGFhYjcyMjc3YzFjOGM0OTc4ZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiYmU3MjhkZDEzM2M5MDdiMDk0YjMxMjJmYTRhNDllZjc1NjUzOTFiMTE1YTE3YzRjNzM3MjNmNmFhMmFlMjAifQ"
+        },
+        {
+          "resource": "repo://tests/sandbox/test_sandbox_state.py#L120-L351",
+          "version": "repo-lines-v1:sha256:039e09669ebd9daa148b780b4e7f2f02257e544efddd66d33acb43b37625ad0a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiZDk5NDJkZWI3ZGJhYmMxMTRiMWM0OGQwMmRhNDYzODZlOWFjYTUxNWE1MmZiN2IzYzQxMmRjNjI3OTIxYjA4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxOWU5YzUzMjdlYWMyNDU2OTI0MjU2ZTM0ZjI2OGE2ODdiMjcxOWJlZjM2OGRkZmI4Yjg0MWU3MTc2NjE1NjFiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1ZmFkY2M2Njg0ZDQxYzA2Y2Q3ZjFiNDMxMTY3NzZlZDQ5NWY1YzYyZjI0YWQ1ZDEzOTI2MGM3ZmRjMzc1ZjUyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MSwiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4Mjc4OTMzYmYyYWQwYWVjZGNkN2MzZTY4NDJjYjM4YzM0ZWEzZDRmMWU1YjJiZjg3Njc3MWJjYTY1MGM5YWMyIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_f739baae5ca74406b54139bf58b7d170",
+      "statement": "Dashboard thread proxy tests establish that `run.start` normalizes and allowlists configuration while attributing messages and metadata, Slack-to-web continuation inserts a handoff and tracks its run/TTFT, and only surfaced threads are readable while admin or automation writes require an admin.",
+      "evidence": [
+        {
+          "resource": "repo://agent/dashboard/thread_api.py#L298-L321",
+          "version": "repo-lines-v1:sha256:b95b2f07660ec5c9be23ac69bb34a07c95d2b9a1b93d448e47fa8134fc3a0e71:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkZWQyYWRiZDJlY2VlNDU5YmM4ZDBlOTllODZkYzA0MzA4NzA4MmI3Zjc3ODk0MjZhNzQzNjZhODIxN2UwNzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiYTM3NmJhZjc2ZGUwNWJmMmIyNDFkNTg0NGFiN2ZkZTY2NTk4YmE4OTMxOTBiZjg5YTczYWFlZDcwZDBiM2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3MDE0OWUwNjlhZDY3ZWNjZjQ3MzY0NmZmMWM3NTAwNTBkMzI5ZDExMDAxOGRjNTc2Njg3OGVhZmExZDYwN2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyMDY5MjAyODg1YzU5Y2IzMTllODA0MWEyZjU3YmEwMDc2Y2EyNmRhYjIwZTljNzcwNzIwOWQwZDRiMzM3MjAifQ"
+        },
+        {
+          "resource": "repo://tests/dashboard/test_dashboard_thread_api.py#L1146-L1486",
+          "version": "repo-lines-v1:sha256:f2b28050a6a0a24a9ae4eacbec86813cd43a09f5a15345ffb8548eb80d6db4e6:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ODkxYzdhMTU5Y2NmYTRhYzJjYzFkYWY3NTZjYzczMDM5MmY2NjRhZDBjYTljMWEyNGFkNGIzMWYwZmIyMzM1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzMWU4Mjk1OTliOGI2N2VmNDZhNzBkZTI5NTg5NDFjNjA5NzY2NDdkMWJhNDVkZGFhNjk4MzFjZDUyZDEwOTIzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4Y2M0YTdkMWNjNzk2YWJhM2U0NjcyMzMyN2Y1MTdlOWY4MTE5ODJkMjUwZjA3MDI5ODZlNGI1NzY0YWQ5NTg5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1NWM5ZjczMmE5ZDhkZWFhYmU5YzAwYjFiNWM5NjMxYTU0Y2I3OGYwZDlkY2Y4MzI4NTA4ZDQ5YjlmMDc2ZmJjIn0"
+        },
+        {
+          "resource": "repo://tests/dashboard/test_dashboard_thread_api.py#L206-L259",
+          "version": "repo-lines-v1:sha256:9544ef7d697be5a681ffae775c87d781803c2ffd7246050e19a132725bd85c92:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjNjcwZjI0YTYwZTJkZmM5ZDk4ZTNiZDA0YmQ1ZjQ3ZjZhOTE0OTYxZDU3NTNkNWRjZWIyM2Y1ZTM2MTY0ZTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyNTJjMmI1MjFjYmIwMDIzNTI3ZDMyYjM4NmMwMzYzYzI0OWI1MmRkNWIzZDVjYjI1ZGYwMmZiNTZmMjhhN2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU3ZWY2MjM0YTU4MWIzZTFiYTQ2YmJlYTQ1NDY3YTJhYTFmNzhkYzhjYmQyOTQ2OTFjNTdjMTg1YjY4ZmRkZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0OTZmM2RkZGRhYzJiYjQ1ZDViYzRkNDYwNjZjMzA2OWE3ZDMzZDhjMzliY2U4MjY1MjUyYzEwMjEwYmU4NWIifQ"
+        },
+        {
+          "resource": "repo://tests/dashboard/test_dashboard_thread_api.py#L889-L1058",
+          "version": "repo-lines-v1:sha256:b03ee2e75bbb3dce4ea9f4c92cbd96e1dc597fdf67131025b4c3f5b63a967e8f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMWQ2MzUxYWJmMmU5Y2RhOGFjNzhhMmRmYjVjZDY4YTRiMTNmMTljN2U5YWE3NjY0YmNmODk4YTdiYTExZmQ2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0ODkzZjQwZTM3ODFlYjg5NmM4MmQwNDZhMDgwNjdhMTFlMzVjZGYyZjFkZmFmMjZmZWE5MGI4ZGI2Njc2NDEzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3MWQ4MDQzZTE5ZWNmMzg0NTY1MDMyY2FjM2VhYTk1MTUzODNlZWNjNTg2Y2M4MDkxMjgwOGU1OWU5ZDllMDJjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4ODI5YjM4Nzk0NWVjZTlmOTliOWFlNjAxOTkyN2Y2OTc2NGUyMDNlNDVmN2RhNTQzZjRjZjM1YmFjMDg0ZjE3In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_690b5b9ee87c4035b1289b1ed4159d3a",
+      "statement": "Plan-mode tests verify explicit prompt activation, mutating-tool exclusion, dashboard run configuration and summary propagation, and approval's transition back out of plan mode with the current configurable identity persisted as approver.",
+      "evidence": [
+        {
+          "resource": "repo://tests/agent/test_plan_mode.py#L11-L65",
+          "version": "repo-lines-v1:sha256:7702caafee0848f79adb75f19d2231163a7e2f5b1ac4bd6e700a0dd5dffd4d29:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEyNzI3ZTJiMDBkNDhkNTE3NDVhMWY5YWQ2Y2EzYzNlMzFkMzNiNTA5NWM4NDdhZDlkNjI4NDA5ZTQ3NjQyNWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2NjkzMjllODg0OGY3NTFjMDRhYzNjYTk0MGVhMWJlMzhjOGE1YmEwZGVhNzgxNTg1ZjRjMWU2ZWFiNTQxM2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2M2U0Yjg3NjEzNmY3NmJjZWM4YTg1MDZjMDYxNDA1MTQ1MWYzY2Y0OTIzMzk1OWZlZTQ2NGY3M2RhNmRhYzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU0NzAwZjM3MTJlZDM0OWY4ZDY1MTFjYTk4NzY1YmQxNTc2M2EzN2E2MWQwZGZiNDkxNGEzYzAzNDMwMWY2NWYifQ"
+        },
+        {
+          "resource": "repo://tests/agent/test_plan_mode.py#L139-L203",
+          "version": "repo-lines-v1:sha256:95101623be39c1a1f4af8442a35b68306571785eea8919c9481c96a5f6f50c27:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmM2Q1OTE2ZTRmMTNkYjFjNzhlYzA3ZGIyNmE4Njk4NDY1MTMyNmQ0MTMyYWY1YTYxYmM3MWMxYzExOWI0MzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkZDI2MzFmNjE5MGM3ZTE5YzRjNDFlMzE4ODI4YTZmNGNmYmYzODc5NTNiYzk1ODI4NTQ5ZjlhOTQyNzQ0ZWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmYmQwMDkzMTRiYzI3MDg0MTY3MzRhMDJhZTVmZjM5YTFlNDhhMDUwYmU5MWY0M2IyZmFhOTIwMDJjNjJiZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZhYTE2MmVmOTQ2NWE1ZDlkNzAzYjhlZGQ3YjllMmM1ODQ1MmVkNTViNjJiMDNhNTU0YTZlNGNkOGJhODRlMzIifQ"
+        },
+        {
+          "resource": "repo://tests/agent/test_plan_mode.py#L212-L302",
+          "version": "repo-lines-v1:sha256:5d0411412452a3e33950e3327f83372ffd0c91b4a371d420083d49e268b6b48e:eyJzZWxlY3RlZExpbmVDb3VudCI6OTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiZjAwNDE0Njg4YzQzZDRjMThmY2Q4YjExMjkxZjRhNzAxZmViZGNhYTdiNDlmNDJlMTQxZjE2N2MzOTgwMTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyMmVkY2UwZjZhZjNlZjE3NmEzYTkzN2MwNDBiNmJkMDAzNGJlMDkxYzYxMWE4YjgyMjdhMjUyYzc3YjFjMjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI1YjFlY2IzMTk3Yzc2MzhjODI5YTQ4MzJiYzM4NjVkMDFkNjRjOWVkZjA5YWQ0MDRiYmY3YTg3NDE4M2Q1NTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzY2IwNTQ0N2NiMzdjM2EzOGJlYjYzMzg1OWJlNDcxMDczZTg0NWU1MmY1M2QzMmNiNmYwYjcxMTczZDVhODcifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.4.2",
-    "at": "2026-08-28T11:53:01.759Z"
+    "at": "2026-08-29T08:12:22.616Z"
   }
 }
