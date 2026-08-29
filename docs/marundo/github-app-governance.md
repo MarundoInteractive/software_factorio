@@ -151,6 +151,13 @@ human credentials are not mounted into autonomous runs. The App may update
 ordinary assigned branches and PRs. Workflow bytes may be pushed only through
 the root broker's `workflow_push` operation to a same-repository branch named
 `workflow-elevation/<single-segment-purpose>`; a second slash is invalid.
+Before that push, a natural-person member of `human-maintainers` must inspect
+the complete workflow-only diff and authorize one exact repository, branch,
+head SHA, and canonical bundle digest. The broker consumes that short-lived
+authorization once and rejects substitutions, retries with different bytes,
+or approval inferred only from a shared service UID. This pre-push approval is
+required because same-repository workflow YAML can execute on a branch or PR
+event before the eventual human merge decision.
 
 A workflow-elevation PR must satisfy all of these conditions:
 
@@ -161,8 +168,10 @@ A workflow-elevation PR must satisfy all of these conditions:
    trusted controller/policy blobs before reporting its job result and exact
    head status. The organization ruleset binds the required result to this
    repository/path/ref, rather than to a spoofable shared check name.
-3. The natural-person merger inspects triggers, permissions, secrets, runners,
-   third-party action pins, artifact handling, and PR-controlled inputs.
+3. Before the branch is pushed, the natural-person authorizer inspects
+   triggers, permissions, secrets, runners, third-party action pins, artifact
+   handling, and PR-controlled inputs, then authorizes the exact bundle and
+   resulting head. The merger rechecks that the PR still has that exact head.
 4. Only the natural person merges. No formal GitHub approval review is required
    or implied.
 
@@ -200,10 +209,11 @@ natural-person merger verify its run URL and summary. A repository dispatch may
 refresh reporting but does not satisfy the required-workflow rule.
 
 The required-workflow rule protects merge eligibility, not every pre-review
-side effect. Same-repository branch workflow YAML may execute before merge. If
-pre-merge side-effect isolation is required, activate and validate GitHub
-workflow-execution protection or use a fork/staging design with write tokens
-disabled; restricted default token permissions alone are not a ceiling.
+side effect. Same-repository branch workflow YAML may execute before merge.
+The exact-digest pre-push authorization above is therefore mandatory. Also
+activate and validate GitHub workflow-execution protection where available, or
+use a fork/staging design with write tokens disabled; restricted default token
+permissions alone are not a ceiling.
 
 Adoption record:
 
