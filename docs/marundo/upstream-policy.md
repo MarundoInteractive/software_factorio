@@ -32,23 +32,28 @@ a `main` bypass list and cannot approve or merge pull requests.
 
 ## Automated sync
 
-After its dedicated broker primitive is deployed and verified,
-`.github/workflows/upstream-sync.yml` may run weekly or be started manually. When
-`upstream/main` contains commits not incorporated by `origin/main`, the workflow:
+`.github/workflows/upstream-sync.yml` is a weekly and manually runnable, read-only
+audit. It compares the accepted baseline with `upstream/main`, validates ancestry,
+and reports the exact upstream SHA and divergence. It has only `contents: read`,
+does not persist checkout credentials, and never creates a commit, branch, pull
+request, or follow-on workflow run.
+
+After the dedicated upstream-sync broker primitive is deployed and verified, a
+human may use an audit result to authorize an exact sync proposal. That separate
+host operation:
 
 1. creates one deterministic `automation/upstream-sync/<full-sha>` branch;
-2. merges `upstream/main` with `--no-ff` and no history rewrite through the separately
-   reviewed upstream-sync broker operation;
+2. merges `upstream/main` with `--no-ff` and no history rewrite;
 3. updates `.marundo/upstream-baseline` in the merge commit;
 4. pushes the branch and opens or updates the pull request as
-   `marundo-interactive-agent[bot]`;
+   `marundo-interactive-agent[bot]`; and
 5. relies on the pull-request event to run the required checks from trusted `main`
    workflow definitions with read-only credentials and no production secrets.
 
-The workflow stops and reports conflicting paths if Git cannot form the merge commit.
-It never resolves conflicts, approves a pull request, or merges one. Until the dedicated
-upstream-sync broker primitive is deployed and verified, the scheduled workflow remains
-disabled and upstream synchronization is manual.
+The broker operation stops and reports conflicting paths if Git cannot form the merge
+commit. It never resolves conflicts, approves a pull request, or merges one. Until it
+is deployed and verified, upstream synchronization remains a deliberate human-run
+procedure; the audit itself may still report available changes without mutating GitHub.
 
 Only one managed sync pull request may be open. Re-running after a partial failure
 reconciles the same branch, proposal link, and CI run for the exact head SHA. A closed,
@@ -65,7 +70,9 @@ workflow code is never selected as the implementation of a privileged workflow r
 Run a manual check with:
 
 ```bash
-gh workflow run upstream-sync.yml --repo MarundoInteractive/software_factorio
+gh workflow run upstream-sync.yml \
+  --repo MarundoInteractive/software_factorio \
+  --ref main
 ```
 
 ## Review and acceptance

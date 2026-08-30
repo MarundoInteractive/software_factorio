@@ -149,6 +149,14 @@ context. Stop adoption rather than selecting “any source” or accepting anoth
 Actions status writer. Stop adoption entirely if the identity-bound
 required-workflow rule is unavailable; a status-only configuration is unsafe.
 
+The inherited `openwiki-update.yml`, `desktop-release.yml`, and
+`promote_main_to_prod.yml` workflows currently contain GitHub Actions or
+personal-token write paths. Before activating Marundo App write mode, a human
+must either quarantine those jobs through a workflow-only PR or migrate their
+mutations behind the reviewed broker. Do not silently disable a release or
+promotion path, but do not claim App-only agent writes while any autonomous
+legacy writer remains enabled.
+
 ## Bot identity and workflow elevation
 
 Agent-authored GitHub mutations use `marundo-interactive-agent[bot]`. Personal
@@ -235,9 +243,10 @@ Adoption record:
 
 ## Required pull-request split
 
-1. The workflow-elevation PR contains only
-   `.github/workflows/workflow-isolation.yml` and
-   `.github/workflows/policy/**` from this package.
+1. The workflow-elevation PR contains only paths beneath `.github/workflows/**`:
+   the isolation controller and policy package, its unprivileged contract-test
+   workflow, and the read-only upstream audit. Any explicitly authorized legacy
+   workflow quarantine belongs in this same workflow-only proposal.
 2. After the guard is on `main`, a separate ordinary governance PR integrates
    this text into durable repository documentation and contains no workflow
    path.
