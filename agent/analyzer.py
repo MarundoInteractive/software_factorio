@@ -32,6 +32,12 @@ from langchain_core.language_models import BaseChatModel
 
 from .dashboard.team_settings import get_effective_gateway_enabled
 from .integrations.langsmith import _configure_github_proxy
+from .marundo.github_policy import (
+    MARUNDO_ANALYZER_RUN_SOURCES,
+    app_write_mode_enabled,
+    assert_broker_key_custody,
+    assert_marundo_runtime_ready,
+)
 from .middleware import (
     BasePrepareRunMiddleware,
     PrepareRunState,
@@ -163,6 +169,16 @@ class PrepareAnalyzerRunMiddleware(BasePrepareRunMiddleware):
 
 async def get_analyzer(config: RunnableConfig) -> Pregel:
     configurable = config.get("configurable") or {}
+    if app_write_mode_enabled():
+        assert_broker_key_custody()
+        assert_marundo_runtime_ready(
+            source=configurable.get("source") if isinstance(configurable, dict) else None,
+            allowed_sources=MARUNDO_ANALYZER_RUN_SOURCES,
+        )
+        raise RuntimeError(
+            "Automatic review-style learning is disabled in Marundo App mode; "
+            "use the governed offline promotion workflow"
+        )
     thread_id = configurable.get("thread_id")
     config["recursion_limit"] = DEFAULT_RECURSION_LIMIT
 

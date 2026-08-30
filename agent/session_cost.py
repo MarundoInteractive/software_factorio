@@ -72,6 +72,7 @@ async def schedule_session_cost_refresh(
             None,
             "scheduler",
             input=payload,
+            config={"configurable": {"source": "schedule"}},
             metadata={"kind": "session_cost_refresh", "run_id": payload["run_id"]},
             after_seconds=_RETRY_DELAYS_SECONDS[attempt],
             on_completion="delete",

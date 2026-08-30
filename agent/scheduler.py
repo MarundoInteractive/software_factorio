@@ -10,6 +10,12 @@ from .baby_sit import evaluate_watch
 from .background_tasks import CRON_KIND as BACKGROUND_TASK_CRON_KIND
 from .background_tasks import monitor_background_tasks
 from .dashboard.schedules import launch_scheduled_agent_run
+from .marundo.github_policy import (
+    MARUNDO_SCHEDULER_RUN_SOURCES,
+    app_write_mode_enabled,
+    assert_broker_key_custody,
+    assert_marundo_runtime_ready,
+)
 from .reconcile import reconcile_stale_runs
 from .session_cost import run_session_cost_refresh
 
@@ -55,8 +61,16 @@ async def _launch(state: SchedulerState, config: RunnableConfig) -> dict[str, An
 
 
 def get_scheduler(config: RunnableConfig | None = None):
+    resolved_config = config or {}
+    configurable = resolved_config.get("configurable") or {}
+    if app_write_mode_enabled():
+        assert_broker_key_custody()
+        assert_marundo_runtime_ready(
+            source=configurable.get("source") if isinstance(configurable, dict) else None,
+            allowed_sources=MARUNDO_SCHEDULER_RUN_SOURCES,
+        )
     builder = StateGraph(SchedulerState)
     builder.add_node("launch", _launch)
     builder.add_edge(START, "launch")
     builder.add_edge("launch", END)
-    return builder.compile().with_config(config or {})
+    return builder.compile().with_config(resolved_config)

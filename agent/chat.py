@@ -43,6 +43,13 @@ from .dashboard.team_settings import (
     get_team_default_model,
     get_team_fable_enabled,
 )
+from .marundo.github_policy import (
+    MARUNDO_ALL_ROLE_DEEP_AGENT_TOOLS,
+    MARUNDO_CHAT_RUN_SOURCES,
+    app_write_mode_enabled,
+    assert_broker_key_custody,
+    assert_marundo_runtime_ready,
+)
 from .middleware import (
     BasePrepareRunMiddleware,
     ExcludeToolsMiddleware,
@@ -219,6 +226,14 @@ async def get_chat_agent(config: RunnableConfig) -> Pregel:
     config["configurable"] = configurable
     config.setdefault("recursion_limit", DEFAULT_RECURSION_LIMIT)
     thread_id = configurable.get("thread_id")
+    marundo_app_mode = app_write_mode_enabled()
+
+    if marundo_app_mode:
+        assert_broker_key_custody()
+        assert_marundo_runtime_ready(
+            source=configurable.get("source"),
+            allowed_sources=MARUNDO_CHAT_RUN_SOURCES,
+        )
 
     if thread_id is None or not graph_loaded_for_execution(config):
         return create_deep_agent(system_prompt="", tools=[]).with_config(config)
@@ -245,7 +260,7 @@ async def get_chat_agent(config: RunnableConfig) -> Pregel:
             web_search,
             fetch_url,
         ],
-        subagents=[_chat_general_purpose_subagent()],
+        subagents=[] if marundo_app_mode else [_chat_general_purpose_subagent()],
         middleware=cast(
             list[AgentMiddleware[Any, Any, Any]],
             [
@@ -253,7 +268,13 @@ async def get_chat_agent(config: RunnableConfig) -> Pregel:
                 SanitizeToolInputsMiddleware(),
                 ModelCallLimitMiddleware(run_limit=CHAT_MODEL_CALL_LIMIT, exit_behavior="end"),
                 ToolErrorMiddleware(),
-                ExcludeToolsMiddleware(excluded=_EXCLUDED_TOOLS),
+                ExcludeToolsMiddleware(
+                    excluded=(
+                        _EXCLUDED_TOOLS | MARUNDO_ALL_ROLE_DEEP_AGENT_TOOLS
+                        if marundo_app_mode
+                        else _EXCLUDED_TOOLS
+                    )
+                ),
                 SanitizeFireworksMessagesMiddleware(),
                 SanitizeOpenAIResponsesMiddleware(),
                 SanitizeThinkingBlocksMiddleware(),

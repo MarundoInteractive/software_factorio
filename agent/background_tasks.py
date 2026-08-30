@@ -44,7 +44,7 @@ async def ensure_background_task_cron(thread_id: str) -> str:
         "scheduler",
         schedule=CRON_SCHEDULE,
         input={"task": CRON_KIND, "thread_id": thread_id},
-        config={"configurable": {"task": CRON_KIND, "thread_id": thread_id}},
+        config={"configurable": {"source": "schedule", "task": CRON_KIND, "thread_id": thread_id}},
         metadata={"kind": CRON_KIND, "thread_id": thread_id},
         timezone="UTC",
     )

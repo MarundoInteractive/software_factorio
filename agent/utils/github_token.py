@@ -7,6 +7,8 @@ from typing import Any
 
 from langgraph.config import get_config
 
+from ..marundo.github_policy import app_write_mode_enabled
+
 logger = logging.getLogger(__name__)
 
 # Treat tokens with <= this many seconds remaining as expired so we re-auth
@@ -43,6 +45,12 @@ def cache_github_token_for_thread(
 ) -> None:
     """Cache a GitHub token in process for the current thread and principal."""
     if not thread_id or not token:
+        return
+    if app_write_mode_enabled() and not is_bot_token:
+        logger.warning(
+            "Refusing to cache a human GitHub token in Marundo App-only mode for thread %s",
+            thread_id,
+        )
         return
     cache_principal = _BOT_PRINCIPAL if is_bot_token else principal
     if not cache_principal:
@@ -108,7 +116,7 @@ def _cached_token_if_fresh(
     if not thread_id:
         return None, None
     keys = []
-    if principal:
+    if principal and not app_write_mode_enabled():
         keys.append((thread_id, principal))
     keys.append((thread_id, _BOT_PRINCIPAL))
     for key in keys:

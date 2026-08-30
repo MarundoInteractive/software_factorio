@@ -610,6 +610,52 @@ async def test_update_finding_resolves_github_thread_when_pr_context_available()
     update.assert_not_awaited()
 
 
+async def test_marundo_update_of_published_finding_is_metadata_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MARUNDO_GITHUB_WRITE_MODE", "app")
+    cfg = _config(repo={"owner": "o", "name": "r"}, pr_number=7)
+    published = _existing_finding(
+        github_review_thread_ids=["THREAD_1"],
+        github_review_comment_ids=[123],
+    )
+
+    async def fake_update(_thread_id: str, finding_id: str, updates: Any) -> Any:
+        return {**published, "id": finding_id, **updates}
+
+    with (
+        patch("agent.tools.update_finding.get_config", return_value=cfg),
+        patch("agent.tools.update_finding.get_thread_id_from_runtime", return_value="tid-1"),
+        patch(
+            "agent.tools.update_finding.list_findings",
+            AsyncMock(return_value=[published]),
+        ),
+        patch(
+            "agent.tools.update_finding.update_finding_fields",
+            AsyncMock(side_effect=fake_update),
+        ) as update,
+        patch(
+            "agent.tools.resolve_finding_thread._resolve_finding_thread_async",
+            AsyncMock(side_effect=AssertionError("App reviewer must not call GitHub GraphQL")),
+        ) as resolve_async,
+        patch(
+            "agent.tools.update_finding.emit_finding_status_outcome",
+            AsyncMock(side_effect=AssertionError("App reviewer must not emit outcomes")),
+        ) as emit_outcome,
+    ):
+        result = await update_finding(
+            finding_id="f_a",
+            status="resolved",
+            note="The latest commit adds the missing guard.",
+        )
+
+    assert result["success"] is True
+    assert result["finding"]["status"] == "resolved"
+    update.assert_awaited_once()
+    resolve_async.assert_not_awaited()
+    emit_outcome.assert_not_awaited()
+
+
 async def test_update_finding_leaves_open_when_github_resolution_fails() -> None:
     cfg = _config(repo={"owner": "o", "name": "r"}, pr_number=7)
     with (

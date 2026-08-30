@@ -4,6 +4,7 @@ from typing import Any
 
 from langgraph.config import get_config
 
+from ..marundo.github_policy import app_write_mode_enabled
 from ..review.findings import (
     DEFAULT_FINDING_TITLE,
     MAX_SUGGESTION_LINES,
@@ -138,6 +139,7 @@ async def update_finding(
         return {"success": False, "error": f"No finding found with id {finding_id}"}
 
     delegated_resolution = False
+    marundo_metadata_only = app_write_mode_enabled()
     repo_config = configurable.get("repo") if isinstance(configurable, dict) else None
     pr_number = configurable.get("pr_number") if isinstance(configurable, dict) else None
     can_resolve_github_thread = (
@@ -148,6 +150,7 @@ async def update_finding(
     )
     if (
         status in {"resolved", "dismissed"}
+        and not marundo_metadata_only
         and can_resolve_github_thread
         and _has_published_github_surface(finding)
     ):
@@ -195,7 +198,11 @@ async def update_finding(
         return thread_missing_tool_result(exc)
     if updated is None:
         return {"success": False, "error": f"No finding found with id {finding_id}"}
-    if status in {"resolved", "dismissed"} and not delegated_resolution:
+    if (
+        status in {"resolved", "dismissed"}
+        and not delegated_resolution
+        and not marundo_metadata_only
+    ):
         await emit_finding_status_outcome(
             updated, status, configurable=configurable, thread_id=thread_id
         )

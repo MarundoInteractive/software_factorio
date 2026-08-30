@@ -1435,6 +1435,50 @@ def test_process_slack_mention_bot_only_mode_runs_without_user_token(
     assert "prompt" not in captured
 
 
+def test_process_slack_mention_marundo_mode_never_reads_human_oauth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Marundo keeps the mapped login as provenance without borrowing its token."""
+    captured: dict[str, object] = {}
+    _setup_slack_mention_fakes(monkeypatch, captured)
+    monkeypatch.setenv("MARUNDO_GITHUB_WRITE_MODE", "app")
+
+    async def fake_thread_exists(thread_id: str) -> bool:
+        return False
+
+    async def fake_login_for_slack_id(slack_user_id: str) -> str | None:
+        return "E-CASE" if slack_user_id == "U123" else None
+
+    async def fail_human_token_lookup(login: str) -> str | None:
+        raise AssertionError(f"human OAuth lookup must not run for {login}")
+
+    monkeypatch.setattr(webhook_common, "_thread_exists", fake_thread_exists)
+    monkeypatch.setattr(webhook_common, "login_for_slack_id", fake_login_for_slack_id)
+    monkeypatch.setattr(webhook_common, "get_valid_access_token", fail_human_token_lookup)
+    monkeypatch.setattr(webhook_common, "is_bot_token_only_mode", lambda: False)
+
+    asyncio.run(
+        slack_webhooks.process_slack_mention(
+            {
+                "channel_id": "C123",
+                "thread_ts": "1700000000.000100",
+                "event_ts": "1700000000.000200",
+                "user_id": "U123",
+                "text": "<@UBOT> do the thing",
+                "bot_user_id": "UBOT",
+            },
+            {"owner": "MarundoInteractive", "name": "software_factorio"},
+        )
+    )
+
+    run_create = cast(dict[str, object], captured["run_create"])
+    kwargs = cast(dict[str, object], run_create["kwargs"])
+    config = cast(dict[str, object], kwargs["config"])
+    configurable = cast(dict[str, object], config["configurable"])
+    assert configurable["github_login"] == "E-CASE"
+    assert "prompt" not in captured
+
+
 class _FakeResponse:
     def __init__(self, payload: dict) -> None:
         self._payload = payload

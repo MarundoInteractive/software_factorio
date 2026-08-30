@@ -124,6 +124,7 @@ async def test_background_task_cron_search_uses_metadata_not_graph_name() -> Non
         metadata={"kind": "background_tasks", "thread_id": "thread-1"}, limit=10
     )
     assert client.crons.create.await_args.args == ("scheduler",)
+    assert client.crons.create.await_args.kwargs["config"]["configurable"]["source"] == "schedule"
 
 
 async def test_background_execute_reports_monitor_scheduling_failure() -> None:

@@ -5,7 +5,7 @@ tools. It mirrors Deep Agents' private `_ToolExclusionMiddleware` without
 depending on a private import path.
 """
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from langchain.agents.middleware.types import (
@@ -14,7 +14,10 @@ from langchain.agents.middleware.types import (
     ModelRequest,
     ModelResponse,
 )
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
+from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
 
 
 def _tool_name(tool: BaseTool | dict[str, Any] | Any) -> str | None:
@@ -51,3 +54,22 @@ class ExcludeToolsMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         return await handler(self._filter(request))
+
+    async def awrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
+    ) -> ToolMessage | Command:
+        tool_call = getattr(request, "tool_call", None)
+        if not isinstance(tool_call, Mapping):
+            return await handler(request)
+        name = tool_call.get("name")
+        if not isinstance(name, str) or name not in self._excluded:
+            return await handler(request)
+        tool_call_id = tool_call.get("id")
+        return ToolMessage(
+            content=f"Tool {name!r} is unavailable for this run role.",
+            tool_call_id=tool_call_id if isinstance(tool_call_id, str) else "",
+            name=name,
+            status="error",
+        )

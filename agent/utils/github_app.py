@@ -3,7 +3,7 @@
 import logging
 import os
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -11,6 +11,12 @@ from urllib.parse import quote
 import httpx
 import jwt
 
+from ..marundo.github_policy import (
+    MarundoGitHubPolicyError,
+    app_write_mode_enabled,
+    assert_broker_key_custody,
+    assert_marundo_runtime_ready,
+)
 from .http import DEFAULT_HTTP_TIMEOUT
 
 logger = logging.getLogger(__name__)
@@ -84,8 +90,19 @@ def clear_app_token_cache() -> None:
     _TOKEN_CACHE.clear()
 
 
+def validate_github_app_startup_config(
+    *, readiness_attestor: Callable[[], bool] | None = None
+) -> None:
+    """Enforce broker-only private-key custody before serving Marundo traffic."""
+    assert_broker_key_custody(loaded_private_key=GITHUB_APP_PRIVATE_KEY)
+    assert_marundo_runtime_ready(readiness_attestor=readiness_attestor)
+
+
 def _generate_app_jwt() -> str:
     """Generate a short-lived JWT signed with the GitHub App private key."""
+    if app_write_mode_enabled():
+        assert_broker_key_custody(loaded_private_key=GITHUB_APP_PRIVATE_KEY)
+        raise RuntimeError("Marundo App JWT signing is available only through the host broker")
     now = int(time.time())
     payload = {
         "iat": now - 60,  # issued 60s ago to account for clock skew
@@ -94,6 +111,15 @@ def _generate_app_jwt() -> str:
     }
     private_key = GITHUB_APP_PRIVATE_KEY.replace("\\n", "\n")
     return jwt.encode(payload, private_key, algorithm="RS256")
+
+
+def _reject_marundo_direct_installation_token_resolution() -> None:
+    if not app_write_mode_enabled():
+        return
+    assert_broker_key_custody(loaded_private_key=GITHUB_APP_PRIVATE_KEY)
+    raise MarundoGitHubPolicyError(
+        "GitHub App installation tokens are available only through the Marundo host broker"
+    )
 
 
 async def get_github_app_installation_id_for_org(org: str) -> int | None:
@@ -155,6 +181,7 @@ async def get_github_app_installation_token(
     log_errors: bool = True,
 ) -> str | None:
     """Exchange the GitHub App JWT for an installation access token."""
+    _reject_marundo_direct_installation_token_resolution()
     token, _ = await get_github_app_installation_token_with_expiry(
         installation_id=installation_id,
         repository_ids=repository_ids,
@@ -174,6 +201,7 @@ async def get_github_app_installation_token_with_expiry(
     log_errors: bool = True,
 ) -> tuple[str | None, str | None]:
     """Exchange the GitHub App JWT for an installation access token and its expiry."""
+    _reject_marundo_direct_installation_token_resolution()
     resolved_installation_id = str(
         GITHUB_APP_INSTALLATION_ID if installation_id is None else installation_id
     ).strip()

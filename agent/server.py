@@ -11,6 +11,7 @@ the agent itself is stateless.
 import hashlib
 import logging
 import os
+import shlex
 import warnings
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
@@ -96,11 +97,24 @@ from .integrations.langsmith import (
 from .integrations.langsmith_tools import load_langsmith_tools
 from .integrations.notion_mcp import load_notion_tools
 from .integrations.stagehand_browser import load_browser_tools
+from .marundo.broker_client import request_read_token
+from .marundo.github_policy import (
+    MARUNDO_AGENT_RUN_SOURCES,
+    MARUNDO_ALL_ROLE_DEEP_AGENT_TOOLS,
+    MARUNDO_READ_ONLY_DEEP_AGENT_TOOLS,
+    app_write_mode_enabled,
+    assert_broker_key_custody,
+    assert_marundo_runtime_ready,
+    effective_bot_identity,
+    installation_token_scope,
+    run_role,
+)
 from .middleware import (
     BasePrepareRunMiddleware,
     DynamicToolMiddleware,
     ExcludeToolsMiddleware,
     IntegrationGroup,
+    MarundoDirectPushGuardMiddleware,
     ModelCallTimeoutMiddleware,
     ModelFallbackMiddleware,
     PlanModeMiddleware,
@@ -166,6 +180,7 @@ from .tools import (
     notify_automation_channel,
     open_pull_request,
     output_iframe,
+    publish_branch,
     read_user_settings,
     recreate_sandbox,
     report_platform_issue,
@@ -253,6 +268,12 @@ DEEP_AGENT_TOOL_NAMES = {
     "write_file",
 }
 DEEP_AGENT_EXCLUDED_TOOLS = frozenset({"grep"})
+MARUNDO_READ_ONLY_DEEP_AGENT_EXCLUDED_TOOLS = DEEP_AGENT_EXCLUDED_TOOLS | frozenset(
+    MARUNDO_READ_ONLY_DEEP_AGENT_TOOLS
+)
+MARUNDO_IMPLEMENTER_DEEP_AGENT_EXCLUDED_TOOLS = DEEP_AGENT_EXCLUDED_TOOLS | frozenset(
+    MARUNDO_ALL_ROLE_DEEP_AGENT_TOOLS
+)
 STOP_SUMMARY_EXCLUDED_TOOLS = DEEP_AGENT_EXCLUDED_TOOLS | frozenset(
     {"delete", "edit_file", "execute", "task", "write_file"}
 )
@@ -339,8 +360,35 @@ async def _resolve_user_custom_instructions(login: str | None) -> str | None:
 
 async def _resolve_proxy_token(
     github_proxy_token: str | None,
-) -> tuple[str | None, str | None, None]:
+    *,
+    marundo_repository: str | None = None,
+    marundo_role: str | None = None,
+) -> tuple[str | None, str | None, Mapping[str, str] | None]:
     """Resolve the proxy token and its expiry."""
+    if app_write_mode_enabled():
+        assert_broker_key_custody()
+        if marundo_repository is None or marundo_role not in {
+            "architect",
+            "implementer",
+            "reviewer",
+        }:
+            raise RuntimeError("Marundo proxy token resolution requires an immutable run scope")
+        token, expires_at = await asyncio.to_thread(
+            request_read_token,
+            marundo_repository,
+            marundo_role,
+        )
+        permissions = (
+            {"contents": "read"}
+            if marundo_role == "implementer"
+            else {
+                "actions": "read",
+                "checks": "read",
+                "contents": "read",
+                "pull_requests": "read",
+            }
+        )
+        return token, expires_at, permissions
     if github_proxy_token:
         return github_proxy_token, None, None
     token, expires_at = await get_github_app_installation_token_with_expiry()
@@ -370,6 +418,8 @@ async def _create_sandbox_with_proxy(
     *,
     thread_id: str | None = None,
     github_proxy_repositories: Sequence[str] | None = None,
+    marundo_repository: str | None = None,
+    marundo_role: str | None = None,
     environment_slug: str | None = None,
 ) -> SandboxBackendProtocol:
     """Create a new sandbox with GitHub proxy auth configured."""
@@ -393,7 +443,11 @@ async def _create_sandbox_with_proxy(
         sandbox_type = os.getenv("SANDBOX_TYPE", "langsmith")
         if sandbox_type == "langsmith":
             async with aphase(thread_id, "sandbox.proxy_token"):
-                token, expires_at, permissions = await _resolve_proxy_token(github_proxy_token)
+                token, expires_at, permissions = await _resolve_proxy_token(
+                    github_proxy_token,
+                    marundo_repository=marundo_repository,
+                    marundo_role=marundo_role,
+                )
             if not token:
                 msg = "Cannot configure proxy: GitHub App installation token is unavailable"
                 logger.error(msg)
@@ -411,14 +465,20 @@ async def _create_sandbox_with_proxy(
             record_proxy_token_expiry(
                 thread_id,
                 expires_at,
-                repositories=github_proxy_repositories,
+                repositories=(
+                    [marundo_repository]
+                    if marundo_repository is not None
+                    else github_proxy_repositories
+                ),
                 permissions=permissions,
                 base_proxy_config=proxy_config,
+                marundo_role=marundo_role,
             )
         failed = False
     finally:
         await _settle_git_identity(identity, failed=failed)
 
+    await _assert_marundo_sandbox_credential_hygiene(sandbox_backend)
     return sandbox_backend
 
 
@@ -428,6 +488,8 @@ async def _refresh_github_proxy(
     *,
     thread_id: str | None = None,
     github_proxy_repositories: Sequence[str] | None = None,
+    marundo_repository: str | None = None,
+    marundo_role: str | None = None,
     base_proxy_config: dict[str, Any] | None = None,
 ) -> None:
     """Refresh GitHub proxy credentials for reused LangSmith sandboxes."""
@@ -435,7 +497,11 @@ async def _refresh_github_proxy(
         return
 
     async with aphase(thread_id, "sandbox.proxy_token"):
-        token, expires_at, permissions = await _resolve_proxy_token(github_proxy_token)
+        token, expires_at, permissions = await _resolve_proxy_token(
+            github_proxy_token,
+            marundo_repository=marundo_repository,
+            marundo_role=marundo_role,
+        )
     if not token:
         logger.warning(
             "Skipping GitHub proxy refresh for sandbox %s: installation token unavailable",
@@ -456,9 +522,12 @@ async def _refresh_github_proxy(
     record_proxy_token_expiry(
         thread_id,
         expires_at,
-        repositories=github_proxy_repositories,
+        repositories=(
+            [marundo_repository] if marundo_repository is not None else github_proxy_repositories
+        ),
         permissions=permissions,
         base_proxy_config=base_proxy_config,
+        marundo_role=marundo_role,
     )
 
 
@@ -467,6 +536,8 @@ async def _refresh_github_proxy_or_fail(
     thread_id: str,
     github_proxy_token: str | None = None,
     github_proxy_repositories: Sequence[str] | None = None,
+    marundo_repository: str | None = None,
+    marundo_role: str | None = None,
     base_proxy_config: dict[str, Any] | None = None,
 ) -> SandboxBackendProtocol:
     """Refresh proxy credentials; a sandbox we can't reconfigure is unreachable."""
@@ -476,6 +547,8 @@ async def _refresh_github_proxy_or_fail(
             github_proxy_token,
             thread_id=thread_id,
             github_proxy_repositories=github_proxy_repositories,
+            marundo_repository=marundo_repository,
+            marundo_role=marundo_role,
             base_proxy_config=base_proxy_config,
         )
     except Exception as exc:
@@ -490,10 +563,64 @@ async def _refresh_github_proxy_or_fail(
 
 
 async def _configure_git_identity(sandbox_backend: SandboxBackendProtocol) -> None:
+    identity = effective_bot_identity(OPEN_SWE_BOT_NAME, OPEN_SWE_BOT_EMAIL)
     await sandbox_backend.aexecute(
-        f"git config --global user.name '{OPEN_SWE_BOT_NAME}' && "
-        f"git config --global user.email '{OPEN_SWE_BOT_EMAIL}'",
+        f"git config --global user.name {shlex.quote(identity.name)} && "
+        f"git config --global user.email {shlex.quote(identity.email)}",
     )
+
+
+_MARUNDO_SANDBOX_CREDENTIAL_CHECK = r"""
+set -eu
+case "${GH_TOKEN-}" in
+  ""|proxy-injected) ;;
+  *) exit 41 ;;
+esac
+[ -z "${GITHUB_TOKEN-}" ] || exit 42
+[ -z "${GH_CONFIG_DIR-}" ] || exit 43
+[ -z "${XDG_CONFIG_HOME-}" ] || exit 44
+[ -z "${GIT_ASKPASS-}" ] || exit 45
+[ -z "${GIT_CONFIG-}" ] || exit 46
+[ -z "${GIT_CONFIG_COUNT-}" ] || exit 47
+[ -z "${GIT_CONFIG_GLOBAL-}" ] || exit 48
+[ -z "${GIT_CONFIG_NOSYSTEM-}" ] || exit 49
+[ -z "${GIT_CONFIG_PARAMETERS-}" ] || exit 50
+[ -z "${GIT_CONFIG_SYSTEM-}" ] || exit 51
+[ -z "${GIT_SSH-}" ] || exit 52
+[ -z "${GIT_SSH_COMMAND-}" ] || exit 53
+[ -z "${SSH_ASKPASS-}" ] || exit 54
+[ -z "${SSH_AUTH_SOCK-}" ] || exit 55
+if env | sed 's/=.*//' | grep -Eq '^GIT_CONFIG_(KEY|VALUE)_[0-9]+$'; then exit 56; fi
+if git config --global --get-regexp '^(credential\.|url\..*\.(insteadof|pushinsteadof)$|core\.sshcommand$|http(\..*)?\.extraheader$|include(if\..*)?\.path$|remote\..*\.pushurl$)' >/dev/null 2>&1; then
+  exit 57
+else
+  status=$?
+  [ "$status" -eq 1 ] || exit 58
+fi
+if git config --system --get-regexp '^(credential\.|url\..*\.(insteadof|pushinsteadof)$|core\.sshcommand$|http(\..*)?\.extraheader$|include(if\..*)?\.path$|remote\..*\.pushurl$)' >/dev/null 2>&1; then
+  exit 59
+else
+  status=$?
+  [ "$status" -eq 1 ] || exit 60
+fi
+for path in "$HOME/.git-credentials" "$HOME/.config/git/credentials" "$HOME/.netrc" "$HOME/.config/gh/hosts.yml"; do
+  [ ! -e "$path" ] || exit 61
+done
+if [ -d "$HOME/.ssh" ] && find "$HOME/.ssh" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then exit 62; fi
+""".strip()
+
+
+async def _assert_marundo_sandbox_credential_hygiene(
+    sandbox_backend: SandboxBackendProtocol,
+) -> None:
+    """Reject ambient sandbox credentials before exposing shell execution."""
+    if not app_write_mode_enabled():
+        return
+    result = await sandbox_backend.aexecute(
+        f"sh -c {shlex.quote(_MARUNDO_SANDBOX_CREDENTIAL_CHECK)}"
+    )
+    if result.exit_code != 0:
+        raise RuntimeError("Marundo sandbox contains ambient GitHub, Git, or SSH credentials")
 
 
 def _start_git_identity(
@@ -530,6 +657,8 @@ async def _connect_existing_sandbox(
     sandbox_id: str | None,
     github_proxy_token: str | None = None,
     github_proxy_repositories: Sequence[str] | None = None,
+    marundo_repository: str | None = None,
+    marundo_role: str | None = None,
     base_proxy_config: dict[str, Any] | None = None,
 ) -> SandboxBackendProtocol:
     """Reuse the sandbox already bound to ``thread_id``, or fail unreachable.
@@ -559,11 +688,14 @@ async def _connect_existing_sandbox(
             thread_id,
             github_proxy_token,
             github_proxy_repositories,
+            marundo_repository,
+            marundo_role,
             base_proxy_config,
         )
         failed = False
     finally:
         await _settle_git_identity(identity, failed=failed)
+    await _assert_marundo_sandbox_credential_hygiene(refreshed)
     return refreshed
 
 
@@ -572,6 +704,8 @@ async def ensure_sandbox_for_thread(
     *,
     github_proxy_token: str | None = None,
     github_proxy_repositories: Sequence[str] | None = None,
+    marundo_repository: str | None = None,
+    marundo_role: str | None = None,
     environment_slug: str | None = None,
     allow_replacement: bool = False,
 ) -> SandboxBackendProtocol:
@@ -627,6 +761,8 @@ async def ensure_sandbox_for_thread(
             github_proxy_token,
             thread_id=thread_id,
             github_proxy_repositories=github_proxy_repositories,
+            marundo_repository=marundo_repository,
+            marundo_role=marundo_role,
             environment_slug=environment_slug,
         )
         created_proxy_config = get_recorded_proxy_base_config(thread_id)
@@ -639,6 +775,8 @@ async def ensure_sandbox_for_thread(
                 sandbox_id=sandbox_id,
                 github_proxy_token=github_proxy_token,
                 github_proxy_repositories=github_proxy_repositories,
+                marundo_repository=marundo_repository,
+                marundo_role=marundo_role,
                 base_proxy_config=base_proxy_config,
             )
         except (SandboxGoneError, SandboxUnreachableError) as exc:
@@ -656,6 +794,8 @@ async def ensure_sandbox_for_thread(
                     github_proxy_token,
                     thread_id=thread_id,
                     github_proxy_repositories=github_proxy_repositories,
+                    marundo_repository=marundo_repository,
+                    marundo_role=marundo_role,
                     environment_slug=environment_slug,
                 )
                 created_proxy_config = get_recorded_proxy_base_config(thread_id)
@@ -695,6 +835,8 @@ async def reset_sandbox_for_thread(
     create_params: dict[str, Any],
 ) -> tuple[str, str]:
     """Bind a thread to a fresh sandbox created from raw provider options."""
+    if app_write_mode_enabled():
+        raise RuntimeError("Marundo sandbox reset requires an orchestrator-scoped operation")
     if os.getenv("SANDBOX_TYPE", "langsmith") != "langsmith":
         raise ValueError("sandbox_reset is only supported by the LangSmith sandbox provider")
 
@@ -744,6 +886,8 @@ async def recreate_sandbox_for_thread(
     environment_slug: str | None = None,
 ) -> tuple[str, str]:
     """Bind a thread to a fresh sandbox while preserving its previous sandbox."""
+    if app_write_mode_enabled():
+        raise RuntimeError("Marundo sandbox recreation requires an orchestrator-scoped operation")
     cached = SANDBOX_BACKENDS.get(thread_id)
     metadata_sandbox_id = await get_sandbox_id_from_metadata(thread_id)
     old_sandbox_id = cached.id if cached is not None and cached.has_backend else metadata_sandbox_id
@@ -796,6 +940,7 @@ PLAN_MODE_EXCLUDED_TOOLS: frozenset[str] = frozenset(
         "manage_baby_sit",
         "manage_thread",
         "open_pull_request",
+        "publish_branch",
         "recreate_sandbox",
         "sandbox_reset",
         "request_pr_review",
@@ -1300,6 +1445,9 @@ class PrepareAgentRunMiddleware(BasePrepareRunMiddleware):
                 "rendered_system_prompt": construct_system_prompt(
                     working_dir=work_dir,
                     source="desktop",
+                    marundo_role=(
+                        run_role(self._config or {}) if app_write_mode_enabled() else None
+                    ),
                 ),
             }
         async with aphase(self._thread_id, "prepare.github_token"):
@@ -1393,6 +1541,7 @@ class PrepareAgentRunMiddleware(BasePrepareRunMiddleware):
                 source=self._source,
                 slack_context=_slack_tools_enabled(configurable),
                 sandbox_file_downloads=_sandbox_file_downloads_enabled(configurable),
+                marundo_role=(run_role(self._config or {}) if app_write_mode_enabled() else None),
             ),
         }
 
@@ -1401,6 +1550,17 @@ async def get_agent(config: RunnableConfig) -> Pregel:
     """Get or create an agent with a sandbox for the given thread."""
     configurable = config.get("configurable") or {}
     thread_id = configurable.get("thread_id")
+    marundo_app_mode = app_write_mode_enabled()
+    marundo_role_value: str | None = None
+    marundo_repository: str | None = None
+    if marundo_app_mode:
+        assert_broker_key_custody()
+        assert_marundo_runtime_ready(
+            source=configurable.get("source"),
+            allowed_sources=MARUNDO_AGENT_RUN_SOURCES,
+        )
+        marundo_role_value = run_role(config)
+        marundo_repository = installation_token_scope(config).repository
 
     config["recursion_limit"] = DEFAULT_RECURSION_LIMIT
 
@@ -1419,6 +1579,8 @@ async def get_agent(config: RunnableConfig) -> Pregel:
             return create_desktop_backend(_configurable)
         return await ensure_sandbox_for_thread(
             _thread_id,
+            marundo_repository=marundo_repository,
+            marundo_role=marundo_role_value,
             environment_slug=_environment_slug(_configurable),
         )
 
@@ -1595,6 +1757,8 @@ async def get_agent(config: RunnableConfig) -> Pregel:
     source = source_value if isinstance(source_value, str) else "dashboard"
     user_email = configurable.get("user_email")
     user_email = user_email if isinstance(user_email, str) else ""
+    marundo_implementer = marundo_app_mode and marundo_role_value == "implementer"
+    marundo_read_only = marundo_app_mode and not marundo_implementer
 
     # Plan mode is entered only when the model decides to (the `enter_plan_mode`
     # tool sets it in run state). The configurable value just carries that
@@ -1609,8 +1773,11 @@ async def get_agent(config: RunnableConfig) -> Pregel:
         PlanModeMiddleware(excluded=PLAN_MODE_EXCLUDED_TOOLS, initial=plan_mode)
     ]
 
-    async with aphase(thread_id, "factory.admin_thread"):
-        admin_thread = await _admin_thread(config, profile_login)
+    if marundo_app_mode:
+        admin_thread = False
+    else:
+        async with aphase(thread_id, "factory.admin_thread"):
+            admin_thread = await _admin_thread(config, profile_login)
     if admin_thread:
         logger.info("Admin thread %s: adding workspace management tools", thread_id)
 
@@ -1620,8 +1787,9 @@ async def get_agent(config: RunnableConfig) -> Pregel:
     browser_tools: list[Any] = []
     currents_tools: list[Any] = []
     notion_tools: list[Any] = []
-    if not stop_summary_mode and not local_run:
+    if not stop_summary_mode and not local_run and not marundo_app_mode:
         browser_tools = load_browser_tools()
+    if not stop_summary_mode and not local_run and not marundo_app_mode:
         observability_tools, (currents_tools, notion_tools) = await asyncio.gather(
             _phase_result(
                 thread_id,
@@ -1644,6 +1812,10 @@ async def get_agent(config: RunnableConfig) -> Pregel:
         slack_start_new_thread,
         slack_thread_reply,
     ]
+    if marundo_app_mode:
+        write_tools = (open_pull_request, publish_branch) if marundo_implementer else ()
+    else:
+        write_tools = (open_pull_request,)
     static_tools = [
         http_request,
         fetch_url,
@@ -1669,7 +1841,7 @@ async def get_agent(config: RunnableConfig) -> Pregel:
         manage_thread,
         manage_baby_sit,
         notify_automation_channel,
-        open_pull_request,
+        *write_tools,
         *(
             (output_iframe, create_sandbox_file_download_url, create_sandbox_service_url)
             if sandbox_file_downloads
@@ -1693,6 +1865,41 @@ async def get_agent(config: RunnableConfig) -> Pregel:
         static_tools = [http_request, fetch_url, web_search]
     elif stop_summary_mode:
         static_tools = [slack_read_thread_messages, slack_thread_reply]
+    if marundo_read_only:
+        static_tools = [
+            fetch_url,
+            web_search,
+            linear_get_issue,
+            linear_get_issue_comments,
+            linear_list_teams,
+            linear_search_issues,
+            list_threads,
+            get_thread,
+            read_user_settings,
+            slack_read_thread_messages,
+        ]
+    elif marundo_implementer:
+        static_tools = [
+            fetch_url,
+            web_search,
+            background_execute,
+            background_task,
+            linear_get_issue,
+            linear_get_issue_comments,
+            linear_list_teams,
+            linear_search_issues,
+            list_threads,
+            get_thread,
+            open_pull_request,
+            publish_branch,
+            *(
+                (output_iframe, create_sandbox_file_download_url, create_sandbox_service_url)
+                if sandbox_file_downloads
+                else ()
+            ),
+            read_user_settings,
+            slack_read_thread_messages,
+        ]
     reserved_tool_names = {_registered_tool_name(tool) for tool in static_tools}
     if not _slack_tools_enabled(configurable):
         static_tools = [tool for tool in static_tools if tool not in slack_tools]
@@ -1704,7 +1911,7 @@ async def get_agent(config: RunnableConfig) -> Pregel:
     }
     # Corridor's catalog is a static allowlist, so the MCP handshake that used to
     # run before every first model call now waits until the agent asks for it.
-    if not stop_summary_mode and not local_run and corridor_configured():
+    if not stop_summary_mode and not local_run and not marundo_app_mode and corridor_configured():
         integration_tool_groups["Corridor"] = IntegrationGroup(
             tool_names=CORRIDOR_TOOL_NAMES,
             load=_load_corridor_mcp_tools,
@@ -1763,16 +1970,20 @@ async def get_agent(config: RunnableConfig) -> Pregel:
         model=main_model,
         system_prompt="",
         tools=static_tools,
-        subagents=[
-            _general_purpose_subagent(
-                subagent_model,
-                tools=subagent_tools,
-                skills=skill_sources,
-                dynamic_tools=dynamic_tool_middleware,
-                sandbox_file_downloads=sandbox_file_downloads,
-            ),
-            *([_browser_subagent(subagent_model, browser_tools)] if browser_tools else []),
-        ],
+        subagents=(
+            []
+            if marundo_app_mode
+            else [
+                _general_purpose_subagent(
+                    subagent_model,
+                    tools=subagent_tools,
+                    skills=skill_sources,
+                    dynamic_tools=dynamic_tool_middleware,
+                    sandbox_file_downloads=sandbox_file_downloads,
+                ),
+                *([_browser_subagent(subagent_model, browser_tools)] if browser_tools else []),
+            ]
+        ),
         skills=skill_sources,
         backend=agent_backend,
         middleware=cast(
@@ -1801,7 +2012,11 @@ async def get_agent(config: RunnableConfig) -> Pregel:
                 ToolErrorMiddleware(),
                 ExcludeToolsMiddleware(
                     excluded=(
-                        STOP_SUMMARY_EXCLUDED_TOOLS
+                        MARUNDO_READ_ONLY_DEEP_AGENT_EXCLUDED_TOOLS
+                        if marundo_read_only
+                        else MARUNDO_IMPLEMENTER_DEEP_AGENT_EXCLUDED_TOOLS
+                        if marundo_app_mode
+                        else STOP_SUMMARY_EXCLUDED_TOOLS
                         if stop_summary_mode
                         else DEEP_AGENT_EXCLUDED_TOOLS
                     )
@@ -1816,7 +2031,11 @@ async def get_agent(config: RunnableConfig) -> Pregel:
                     max_delay=10.0,
                 ),
                 *([] if local_run else [PullRequestCreationGuardMiddleware()]),
-                WorkflowPushGuardMiddleware(),
+                *(
+                    [MarundoDirectPushGuardMiddleware()]
+                    if marundo_app_mode
+                    else [WorkflowPushGuardMiddleware()]
+                ),
                 refresh_github_proxy_before_model,
                 *([] if stop_summary_mode else [check_message_queue_before_model]),
                 TimeoutWrapupMiddleware(),

@@ -7,12 +7,15 @@ sandbox. This module records when each thread's proxy token expires and lets a
 before-model middleware re-configure the proxy before it goes stale.
 """
 
+import asyncio
 import logging
 import os
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from ..marundo.broker_client import request_read_token
+from ..marundo.github_policy import app_write_mode_enabled, assert_broker_key_custody
 from .github_app import (
     PermissionKey,
     PermissionMap,
@@ -33,6 +36,7 @@ _PROXY_TOKEN_EXPIRY: dict[
     str, tuple[datetime | None, datetime, tuple[str, ...] | None, PermissionKey]
 ] = {}
 _PROXY_BASE_CONFIGS: dict[str, dict[str, Any]] = {}
+_PROXY_MARUNDO_ROLES: dict[str, str] = {}
 ProxyTokenRecord = tuple[datetime | None, datetime, tuple[str, ...] | None, PermissionKey]
 
 
@@ -68,6 +72,7 @@ def record_proxy_token_expiry(
     repositories: Sequence[str] | None = None,
     permissions: PermissionMap | None = None,
     base_proxy_config: dict[str, Any] | None = None,
+    marundo_role: str | None = None,
 ) -> None:
     """Record when ``thread_id``'s proxy token expires and the repo scope it was minted with.
 
@@ -87,6 +92,10 @@ def record_proxy_token_expiry(
         _PROXY_BASE_CONFIGS[thread_id] = dict(base_proxy_config)
     else:
         _PROXY_BASE_CONFIGS.pop(thread_id, None)
+    if marundo_role is not None:
+        _PROXY_MARUNDO_ROLES[thread_id] = marundo_role
+    else:
+        _PROXY_MARUNDO_ROLES.pop(thread_id, None)
 
 
 def get_recorded_proxy_base_config(thread_id: str | None) -> dict[str, Any] | None:
@@ -100,6 +109,7 @@ def clear_proxy_token_expiry(thread_id: str | None) -> None:
     if thread_id:
         _PROXY_TOKEN_EXPIRY.pop(thread_id, None)
         _PROXY_BASE_CONFIGS.pop(thread_id, None)
+        _PROXY_MARUNDO_ROLES.pop(thread_id, None)
 
 
 def _unpack_proxy_token_record(record: tuple[Any, ...]) -> ProxyTokenRecord:
@@ -147,7 +157,28 @@ async def refresh_proxy_token(
         token_kwargs["repositories"] = list(effective_repositories)
     if permission_key:
         token_kwargs["permissions"] = dict(permission_key)
-    token, expires_at = await get_github_app_installation_token_with_expiry(**token_kwargs)
+    if app_write_mode_enabled():
+        assert_broker_key_custody()
+        role = _PROXY_MARUNDO_ROLES.get(thread_id)
+        if (
+            effective_repositories is None
+            or len(effective_repositories) != 1
+            or role
+            not in {
+                "architect",
+                "implementer",
+                "reviewer",
+            }
+        ):
+            logger.error("Marundo proxy refresh has no immutable repository/role scope")
+            return False
+        token, expires_at = await asyncio.to_thread(
+            request_read_token,
+            effective_repositories[0],
+            role,
+        )
+    else:
+        token, expires_at = await get_github_app_installation_token_with_expiry(**token_kwargs)
     if not token:
         logger.warning("Proxy token refresh for thread %s failed: no installation token", thread_id)
         return False
@@ -170,6 +201,7 @@ async def refresh_proxy_token(
         repositories=effective_repositories,
         permissions=dict(permission_key) if permission_key else None,
         base_proxy_config=base_proxy_config,
+        marundo_role=_PROXY_MARUNDO_ROLES.get(thread_id),
     )
     logger.info("Refreshed GitHub proxy token for thread %s", thread_id)
     return True

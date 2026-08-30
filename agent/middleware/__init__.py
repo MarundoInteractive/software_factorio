@@ -7,6 +7,7 @@ _MIDDLEWARE_MODULES = {
     "DynamicToolMiddleware": ".dynamic_tools",
     "IntegrationGroup": ".dynamic_tools",
     "ExcludeToolsMiddleware": ".exclude_tools",
+    "MarundoDirectPushGuardMiddleware": ".marundo_direct_push_guard",
     "ModelCallTimeoutMiddleware": ".model_call_timeout",
     "ModelFallbackMiddleware": ".model_fallback",
     "notify_step_limit_reached": ".notify_step_limit",
@@ -34,6 +35,7 @@ __all__ = [
     "DynamicToolMiddleware",
     "ExcludeToolsMiddleware",
     "IntegrationGroup",
+    "MarundoDirectPushGuardMiddleware",
     "ModelCallTimeoutMiddleware",
     "ModelFallbackMiddleware",
     "BasePrepareRunMiddleware",
@@ -62,6 +64,7 @@ if TYPE_CHECKING:
     from .check_message_queue import check_message_queue_before_model
     from .dynamic_tools import DynamicToolMiddleware, IntegrationGroup
     from .exclude_tools import ExcludeToolsMiddleware
+    from .marundo_direct_push_guard import MarundoDirectPushGuardMiddleware
     from .model_call_timeout import ModelCallTimeoutMiddleware
     from .model_fallback import ModelFallbackMiddleware
     from .notify_step_limit import notify_step_limit_reached

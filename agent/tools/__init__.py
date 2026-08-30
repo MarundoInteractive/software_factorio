@@ -38,6 +38,7 @@ _TOOL_MODULES = {
     "open_pull_request": ".open_pull_request",
     "output_iframe": ".output_iframe",
     "publish_review": ".publish_review",
+    "publish_branch": ".publish_branch",
     "read_repo_file": ".read_repo_file",
     "read_user_settings": ".read_user_settings",
     "recreate_sandbox": ".recreate_sandbox",
@@ -103,6 +104,7 @@ __all__ = [
     "open_pull_request",
     "output_iframe",
     "publish_review",
+    "publish_branch",
     "read_repo_file",
     "read_user_settings",
     "recreate_sandbox",
@@ -171,6 +173,7 @@ if TYPE_CHECKING:
     from .open_pull_request import open_pull_request
     from .organization_skills import delete_organization_skill, save_organization_skill
     from .output_iframe import output_iframe
+    from .publish_branch import publish_branch
     from .publish_review import publish_review
     from .read_repo_file import read_repo_file
     from .read_user_settings import read_user_settings

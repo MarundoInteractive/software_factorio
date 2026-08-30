@@ -1344,9 +1344,14 @@ def test_process_github_pr_comment_without_email_skips(
 def test_process_github_issue_uses_resolved_user_token_for_reaction(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
-    async def fake_get_or_resolve_thread_github_token(thread_id: str, email: str) -> str | None:
+    async def fake_get_or_resolve_thread_github_token(
+        thread_id: str,
+        email: str,
+        repo_config: dict[str, str] | None = None,
+    ) -> str | None:
         captured["thread_id"] = thread_id
         captured["email"] = email
+        captured["repo_config"] = repo_config
         return "user-token"
 
     async def fake_get_github_app_installation_token() -> str | None:
@@ -1427,7 +1432,12 @@ def test_process_github_issue_uses_resolved_user_token_for_reaction(monkeypatch)
 def test_process_github_issue_existing_thread_uses_followup_prompt(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
-    async def fake_get_or_resolve_thread_github_token(thread_id: str, email: str) -> str | None:
+    async def fake_get_or_resolve_thread_github_token(
+        thread_id: str,
+        email: str,
+        repo_config: dict[str, str] | None = None,
+    ) -> str | None:
+        assert repo_config == {"owner": "langchain-ai", "name": "open-swe"}
         return "user-token"
 
     async def fake_get_github_app_installation_token() -> str | None:
