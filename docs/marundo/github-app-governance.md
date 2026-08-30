@@ -101,15 +101,17 @@ all CI identities are absent from every bypass list.
 Cut over under a merge freeze. The live organization query reports GitHub Team,
 which supports organization required-workflow rules but not evaluate mode. The
 classic protection is already PR-only with zero approvals and the existing nine
-strict CI contexts, so the human maintainer can merge the workflow-only bootstrap
-PR after those checks pass. Only after the controller exists on `main`, stage
-rulesets 2-5 disabled. Activate and verify the human-only `main` authority
-(Ruleset 2) before any active smoke test. Then create Ruleset 1 disabled after
-GitHub can resolve its workflow source and briefly activate it under the merge
-freeze to exercise the identity-bound workflow; an organization admin may
-disable a misconfigured Rule 1 but may not bypass a merge, and Rule 2 remains
-active throughout. Validate one real reporting status too. Do not reintroduce
-the old one-approval requirement.
+strict CI contexts. Before the first `workflow-elevation/*` push, create and
+activate Rulesets 3-5 so that the bootstrap branch already has no-force,
+App-or-human-only update, and human-only deletion enforcement. The human
+maintainer can then merge the workflow-only bootstrap PR after the existing
+checks pass. Rule 1 alone must wait until the controller exists on `main`.
+Create Ruleset 1 disabled after GitHub can resolve its workflow source, and
+activate and verify Ruleset 2 before any active Rule 1 smoke test. Briefly
+activate Rule 1 under the merge freeze to exercise the identity-bound workflow;
+an organization admin may disable a misconfigured Rule 1 but may not bypass a
+merge, and Rule 2 remains active throughout. Validate one real reporting status
+too. Do not reintroduce the old one-approval requirement.
 Classic protections, repository rulesets, and organization rulesets layer; the
 most restrictive result wins. Leaving the old approval count or a wildcard push
 restriction in place can strand `E-CASE` or block the broker App on elevation
