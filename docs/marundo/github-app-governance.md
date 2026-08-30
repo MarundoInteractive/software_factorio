@@ -38,10 +38,11 @@ from spoofable commit author text.
 
 ## Zero formal GitHub approvals
 
-The classic protection required one approving review at the 2026-08-29 audit.
-At cutover, keep the pull-request requirement but set required approving reviews
-to **0**. The maintainer does not need to submit a GitHub approval review; the
-manual merge action is the human authority boundary. Zero reviews does not
+The classic protection required one approving review at the initial 2026-08-29
+audit. It was changed to **0** before the workflow bootstrap while retaining the
+pull-request requirement and existing strict CI checks. The maintainer does not
+need to submit a GitHub approval review; the manual merge action is the human
+authority boundary. Zero reviews does not
 waive OpenSpec/plan decisions, deterministic evidence, security disposition, or
 release judgment.
 
@@ -98,15 +99,17 @@ administration, or merge authority. `claude`, `linear-code`, GitHub Actions, and
 all CI identities are absent from every bypass list.
 
 Cut over under a merge freeze. The live organization query reports GitHub Team,
-which supports organization required-workflow rules but not evaluate mode. Stage
-rulesets 2-5 disabled and bootstrap the controller. Activate and verify the
-human-only `main` authority (Ruleset 2) before any active smoke test. Then create
-Ruleset 1 disabled after GitHub can resolve its workflow source and briefly
-activate it under the merge freeze to exercise the identity-bound workflow; an
-organization admin may disable a misconfigured Rule 1 but may not bypass a
-merge, and Rule 2 remains active throughout. Validate one real reporting status
-too. Keep the no-bypass merge gates active before removing/reconciling the old
-classic one-approval protection.
+which supports organization required-workflow rules but not evaluate mode. The
+classic protection is already PR-only with zero approvals and the existing nine
+strict CI contexts, so the human maintainer can merge the workflow-only bootstrap
+PR after those checks pass. Only after the controller exists on `main`, stage
+rulesets 2-5 disabled. Activate and verify the human-only `main` authority
+(Ruleset 2) before any active smoke test. Then create Ruleset 1 disabled after
+GitHub can resolve its workflow source and briefly activate it under the merge
+freeze to exercise the identity-bound workflow; an organization admin may
+disable a misconfigured Rule 1 but may not bypass a merge, and Rule 2 remains
+active throughout. Validate one real reporting status too. Do not reintroduce
+the old one-approval requirement.
 Classic protections, repository rulesets, and organization rulesets layer; the
 most restrictive result wins. Leaving the old approval count or a wildcard push
 restriction in place can strand `E-CASE` or block the broker App on elevation
