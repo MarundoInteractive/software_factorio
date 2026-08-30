@@ -138,6 +138,7 @@ async def test_watch_lifecycle_creates_and_deletes_ten_minute_cron(
         "task": "baby_sit",
         "watch_key": "acme/repo#7",
     }
+    assert watch_client.crons.created[0]["config"]["configurable"]["source"] == "schedule"
 
     assert await baby_sit.stop_watch(watch.key) is True
     assert watch_client.crons.deleted == ["cron-1"]

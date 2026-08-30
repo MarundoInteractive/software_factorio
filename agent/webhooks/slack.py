@@ -753,13 +753,13 @@ async def _process_slack_mention_impl(
                 if image_block:
                     content_blocks.append(cast(dict[str, Any], image_block))
 
-    # Open SWE opens PRs as the triggering user, so a run only proceeds when we
-    # have a valid user GitHub token. Users who have never signed in with
-    # GitHub, and users whose stored authorization is no longer usable, are
-    # blocked and prompted to set up via the dashboard. Bot-token-only
-    # deployments are exempt — they run on the installation token.
+    # Standard Open SWE opens PRs as the triggering user, so those deployments
+    # require a valid user token. Marundo App mode must not even resolve one:
+    # the human login is provenance only and all agent auth comes from the
+    # host-only broker.
     user_token: str | None = None
-    if mapped_login:
+    marundo_app_mode = common.app_write_mode_enabled()
+    if mapped_login and not marundo_app_mode:
         try:
             user_token = await common.get_valid_access_token(mapped_login)
         except Exception:  # noqa: BLE001
@@ -771,7 +771,7 @@ async def _process_slack_mention_impl(
             user_token = None
     has_valid_user_token = bool(user_token)
 
-    if not has_valid_user_token and not common.is_bot_token_only_mode():
+    if not has_valid_user_token and not common.is_bot_token_only_mode() and not marundo_app_mode:
         # A stored-but-unusable token means "sign in again"; no record at all
         # means the user has never connected GitHub + Slack via the dashboard.
         # Guard the store read like token resolution above so a transient

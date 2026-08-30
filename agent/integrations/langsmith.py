@@ -19,6 +19,7 @@ from langsmith.sandbox import (
     SandboxServerReloadError,
 )
 
+from agent.marundo.github_policy import app_write_mode_enabled
 from agent.utils.sandbox import SandboxGoneError
 from agent.utils.sandbox_retry import retry_transient_sandbox_errors
 
@@ -245,6 +246,12 @@ def _stagehand_proxy_rules() -> list[dict[str, Any]]:
     ]
 
 
+def _assert_marundo_custom_proxy_rules_safe(rules: object) -> None:
+    if not app_write_mode_enabled() or rules is None or rules == []:
+        return
+    raise ValueError("custom proxy rules are not allowed in Marundo App-only mode")
+
+
 def _retry_after_seconds(response: httpx.Response | None) -> float | None:
     if response is None:
         return None
@@ -432,10 +439,12 @@ async def _configure_github_proxy(
     url = f"{langsmith_endpoint}/v2/sandboxes/boxes/{sandbox_name}"
     proxy_config = dict(base_proxy_config or {})
     custom_rules = proxy_config.get("rules")
+    _assert_marundo_custom_proxy_rules_safe(custom_rules)
+    stagehand_rules = [] if app_write_mode_enabled() else _stagehand_proxy_rules()
     proxy_config["rules"] = [
         *(custom_rules if isinstance(custom_rules, list) else []),
         *_github_proxy_rules(github_token),
-        *_stagehand_proxy_rules(),
+        *stagehand_rules,
     ]
     payload = {"proxy_config": proxy_config}
     async with httpx.AsyncClient(timeout=PROXY_CONFIG_TIMEOUT_SECONDS) as client:

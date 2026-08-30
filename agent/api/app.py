@@ -23,10 +23,12 @@ pin_single_event_loop()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    from ..utils.github_app import validate_github_app_startup_config
     from ..utils.model import close_cached_models, validate_local_dev_llm_config
     from ..utils.sandbox import validate_sandbox_startup_config
 
     pin_single_event_loop()
+    validate_github_app_startup_config()
     validate_sandbox_startup_config()
     validate_local_dev_llm_config()
     try:

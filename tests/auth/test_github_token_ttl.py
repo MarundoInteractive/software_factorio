@@ -9,6 +9,7 @@ Covers:
 """
 
 import asyncio
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -245,7 +246,12 @@ def test_process_github_pr_comment_invalidates_and_reauths_on_401(
 
     tokens = iter(["stale-token", "fresh-token"])
 
-    async def fake_get_or_resolve(thread_id: str, email: str) -> str | None:
+    async def fake_get_or_resolve(
+        thread_id: str,
+        email: str,
+        repo_config: Mapping[str, Any] | None = None,
+    ) -> str | None:
+        assert repo_config == {"owner": "o", "name": "r"}
         token = next(tokens)
         resolves.append(token)
         return token

@@ -64,6 +64,7 @@ async def _capture_create_deep_agent_kwargs(
             return_value=("ghp", None),
         ),
         patch("agent.server.resolve_triggering_user_identity", return_value=None),
+        patch("agent.server.assert_marundo_runtime_ready"),
         patch(
             "agent.server.ensure_sandbox_for_thread",
             new_callable=AsyncMock,
@@ -438,6 +439,70 @@ async def test_agent_excludes_deepagents_grep_tool() -> None:
         if type(item).__name__ == "ExcludeToolsMiddleware"
     )
     assert subagent_exclusion._excluded == frozenset({"grep"})
+
+
+@pytest.mark.asyncio
+async def test_marundo_architect_has_structural_read_only_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MARUNDO_GITHUB_WRITE_MODE", "app")
+    config = _base_config()
+    configurable = config.get("configurable")
+    assert isinstance(configurable, dict)
+    configurable.update(
+        {
+            "marundo_role": "architect",
+            "repo": {"owner": "MarundoInteractive", "name": "software_factorio"},
+        }
+    )
+
+    captured = await _capture_create_deep_agent_kwargs(config)
+    tools = captured["tools"]
+    middleware = captured["middleware"]
+    assert isinstance(tools, list)
+    assert isinstance(middleware, list)
+    assert captured["subagents"] == []
+    tool_names = {_registered_tool_name(tool) for tool in tools}
+    assert "open_pull_request" not in tool_names
+    assert "publish_branch" not in tool_names
+    assert "http_request" not in tool_names
+    assert "linear_update_issue" not in tool_names
+    exclusion = next(item for item in middleware if type(item).__name__ == "ExcludeToolsMiddleware")
+    assert {"delete", "edit_file", "execute", "task", "write_file"} <= exclusion._excluded
+
+
+@pytest.mark.asyncio
+async def test_marundo_implementer_has_only_brokered_github_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MARUNDO_GITHUB_WRITE_MODE", "app")
+    config = _base_config()
+    configurable = config.get("configurable")
+    assert isinstance(configurable, dict)
+    configurable.update(
+        {
+            "marundo_role": "implementer",
+            "repo": {"owner": "MarundoInteractive", "name": "software_factorio"},
+        }
+    )
+
+    captured = await _capture_create_deep_agent_kwargs(config)
+    tools = captured["tools"]
+    assert isinstance(tools, list)
+    assert captured["subagents"] == []
+    tool_names = {_registered_tool_name(tool) for tool in tools}
+    assert {"open_pull_request", "publish_branch"} <= tool_names
+    assert "http_request" not in tool_names
+    assert "linear_update_issue" not in tool_names
+    assert "request_pr_review" not in tool_names
+    assert "recreate_sandbox" not in tool_names
+    middleware = captured["middleware"]
+    assert isinstance(middleware, list)
+    exclusion = next(item for item in middleware if type(item).__name__ == "ExcludeToolsMiddleware")
+    assert "task" in exclusion._excluded
+    middleware_names = {type(item).__name__ for item in middleware}
+    assert "MarundoDirectPushGuardMiddleware" in middleware_names
+    assert "WorkflowPushGuardMiddleware" not in middleware_names
 
 
 @pytest.mark.asyncio

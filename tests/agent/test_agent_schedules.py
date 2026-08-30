@@ -191,6 +191,7 @@ async def test_create_agent_schedule_registers_scheduler_cron(fake_client, auth)
     assert created["schedule"] == "0 9 * * 1-5"
     assert created["input"]["schedule_id"] == result["id"]
     assert created["config"]["configurable"]["schedule_id"] == result["id"]
+    assert created["config"]["configurable"]["source"] == "schedule"
     assert created["metadata"]["kind"] == "agent_schedule"
 
 

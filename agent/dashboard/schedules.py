@@ -262,6 +262,7 @@ async def _ensure_dashboard_github_token(login: str) -> None:
 def _build_cron_config(record: dict[str, Any]) -> Config:
     return {
         "configurable": {
+            "source": "schedule",
             "schedule_id": record["id"],
         },
     }

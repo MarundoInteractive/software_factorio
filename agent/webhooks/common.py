@@ -1,10 +1,12 @@
 """Shared webhook dispatch and thread helpers."""
 
+import asyncio
 import hashlib
 import hmac
 import json
 import logging
 import os
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, quote
@@ -44,6 +46,12 @@ from ..dashboard.user_mappings import (
 )
 from ..dashboard.workflow_approval import decide_workflow_push_approval
 from ..dispatch import dispatch_agent_run
+from ..marundo.broker_client import request_read_token
+from ..marundo.github_policy import (
+    app_write_mode_enabled,
+    assert_broker_key_custody,
+    read_token_scope,
+)
 from ..review.findings import (
     REVIEWER_THREAD_KIND,
     Finding,
@@ -1179,6 +1187,14 @@ async def _reviewer_token_for_repo(
     repo_private: bool | None,
     repo_id: int | None = None,
 ) -> tuple[str | None, str | None]:
+    if app_write_mode_enabled():
+        scope = read_token_scope(repo_config.get("owner", ""), repo_config.get("name", ""))
+        assert_broker_key_custody()
+        return await asyncio.to_thread(
+            request_read_token,
+            scope.repository,
+            "reviewer",
+        )
     if repo_private is False:
         if repo_id is not None:
             return await get_github_app_installation_token_with_expiry(repository_ids=[repo_id])
@@ -1429,22 +1445,44 @@ async def update_agent_thread_pr_state(payload: dict[str, Any]) -> None:
             logger.debug("Failed to update pr_state for thread %s", thread_id, exc_info=True)
 
 
-async def _refresh_thread_github_token_after_401(thread_id: str, email: str) -> str | None:
+async def _refresh_thread_github_token_after_401(
+    thread_id: str, email: str, repo_config: Mapping[str, Any] | None = None
+) -> str | None:
     """Invalidate the cached token after a 401 and try to resolve a fresh one."""
     logger.warning(
         "GitHub returned 401 for thread %s; invalidating cached token and re-resolving",
         thread_id,
     )
     await invalidate_cached_github_token(thread_id)
-    return await _get_or_resolve_thread_github_token(thread_id, email)
+    return await _get_or_resolve_thread_github_token(thread_id, email, repo_config)
 
 
-async def _get_or_resolve_thread_github_token(thread_id: str, email: str) -> str | None:
+async def _get_or_resolve_thread_github_token(
+    thread_id: str, email: str, repo_config: Mapping[str, Any] | None = None
+) -> str | None:
     """Resolve and cache a GitHub token for a thread when available.
 
     In bot-token-only mode, returns a fresh GitHub App installation token
     instead of resolving per-user OAuth tokens.
     """
+    if app_write_mode_enabled():
+        assert_broker_key_custody()
+        if not isinstance(repo_config, Mapping):
+            raise RuntimeError("Marundo webhook token resolution requires an assigned repository")
+        scope = read_token_scope(
+            str(repo_config.get("owner") or ""),
+            str(repo_config.get("name") or ""),
+        )
+        bot_token, expires_at = await asyncio.to_thread(
+            request_read_token,
+            scope.repository,
+            "reviewer",
+        )
+        cache_github_token_for_thread(
+            thread_id, bot_token, expires_at=expires_at, is_bot_token=True
+        )
+        return bot_token
+
     if is_bot_token_only_mode():
         bot_token, expires_at = await get_github_app_installation_token_with_expiry()
         if bot_token:

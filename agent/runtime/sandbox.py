@@ -8,6 +8,8 @@ async def ensure_sandbox_for_thread(
     *,
     github_proxy_token: str | None = None,
     github_proxy_repositories: Sequence[str] | None = None,
+    marundo_repository: str | None = None,
+    marundo_role: str | None = None,
     allow_replacement: bool = False,
 ) -> SandboxBackendProtocol:
     from agent.server import ensure_sandbox_for_thread as ensure
@@ -16,6 +18,8 @@ async def ensure_sandbox_for_thread(
         thread_id,
         github_proxy_token=github_proxy_token,
         github_proxy_repositories=github_proxy_repositories,
+        marundo_repository=marundo_repository,
+        marundo_role=marundo_role,
         allow_replacement=allow_replacement,
     )
 

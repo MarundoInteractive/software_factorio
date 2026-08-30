@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from ..marundo.github_policy import app_write_mode_enabled
+
 logger = logging.getLogger(__name__)
 
 OPEN_SWE_BOT_NAME = "open-swe[bot]"
@@ -148,6 +150,8 @@ def resolve_triggering_user_identity(
     Slack/Linear supplied an explicit user name and email.
     """
 
+    if app_write_mode_enabled():
+        return _identity_from_config(config)
     return _identity_from_github_token(github_token) or _identity_from_config(config)
 
 

@@ -184,7 +184,7 @@ async def _create_watch_cron(key: str) -> str:
         "scheduler",
         schedule=WATCH_SCHEDULE,
         input={"task": "baby_sit", "watch_key": key},
-        config={"configurable": {"task": "baby_sit", "watch_key": key}},
+        config={"configurable": {"source": "schedule", "task": "baby_sit", "watch_key": key}},
         metadata={"kind": WATCH_CRON_KIND, "watch_key": key},
         timezone="UTC",
     )

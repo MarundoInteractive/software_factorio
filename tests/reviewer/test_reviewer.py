@@ -110,6 +110,38 @@ async def test_reviewer_resolves_app_installation_token_at_run_start() -> None:
 
 
 @pytest.mark.asyncio
+async def test_marundo_reviewer_compiles_without_task_or_subagents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MARUNDO_GITHUB_WRITE_MODE", "app")
+    config: RunnableConfig = {
+        "configurable": {
+            "__is_for_execution__": True,
+            "thread_id": "marundo-reviewer-thread",
+            "source": "github",
+            "repo": {"owner": "MarundoInteractive", "name": "software_factorio"},
+            "reviewer_model_id": "openai:gpt-5.6-sol",
+            "reviewer_reasoning_effort": "medium",
+        },
+        "metadata": {},
+    }
+
+    with (
+        patch("agent.reviewer.assert_marundo_runtime_ready"),
+        patch("agent.reviewer.get_team_fable_enabled", new_callable=AsyncMock, return_value=False),
+        patch("agent.reviewer._cached_gateway_enabled", new_callable=AsyncMock, return_value=False),
+        patch("agent.reviewer.make_model", return_value=MagicMock()),
+        patch("agent.reviewer.create_deep_agent", return_value=_DummyAgent()) as create_agent,
+    ):
+        await reviewer.get_reviewer_agent(config)
+
+    assert create_agent.call_args.kwargs["subagents"] == []
+    middleware = create_agent.call_args.kwargs["middleware"]
+    exclusion = next(item for item in middleware if type(item).__name__ == "ExcludeToolsMiddleware")
+    assert "task" in exclusion._excluded
+
+
+@pytest.mark.asyncio
 async def test_reviewer_reuses_app_token_for_sandbox_proxy() -> None:
     config: RunnableConfig = {
         "configurable": {
@@ -158,6 +190,8 @@ async def test_reviewer_reuses_app_token_for_sandbox_proxy() -> None:
         "reviewer-thread-id",
         github_proxy_token="app-token",
         github_proxy_repositories=["repo"],
+        marundo_repository=None,
+        marundo_role=None,
         allow_replacement=True,
     )
 

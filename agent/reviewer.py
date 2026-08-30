@@ -47,8 +47,18 @@ from .dashboard.team_settings import (
     get_team_default_model_pair,
     get_team_fable_enabled,
 )
+from .marundo.broker_client import request_read_token
+from .marundo.github_policy import (
+    MARUNDO_READ_ONLY_DEEP_AGENT_TOOLS,
+    MARUNDO_REVIEWER_RUN_SOURCES,
+    app_write_mode_enabled,
+    assert_broker_key_custody,
+    assert_marundo_runtime_ready,
+    read_token_scope,
+)
 from .middleware import (
     BasePrepareRunMiddleware,
+    ExcludeToolsMiddleware,
     ModelCallTimeoutMiddleware,
     RepairOrphanedToolCallsMiddleware,
     SanitizeFireworksMessagesMiddleware,
@@ -936,11 +946,26 @@ async def _ensure_reviewer_sandbox_for_thread(
 ) -> tuple[SandboxBackendProtocol, str | None]:
     repo_config = configurable.get("repo") or {}
     github_token: str | None = None
+    marundo_scope = None
     if configurable.get("source"):
+        repo_owner_for_token = str(repo_config.get("owner") or "")
         repo_name_for_token = str(repo_config.get("name") or "")
-        github_token, expires_at = await get_github_app_installation_token_with_expiry(
-            repositories=[repo_name_for_token] if repo_name_for_token else None
+        marundo_scope = (
+            read_token_scope(repo_owner_for_token, repo_name_for_token)
+            if app_write_mode_enabled()
+            else None
         )
+        if marundo_scope is not None:
+            assert_broker_key_custody()
+            github_token, expires_at = await asyncio.to_thread(
+                request_read_token,
+                marundo_scope.repository,
+                "reviewer",
+            )
+        else:
+            github_token, expires_at = await get_github_app_installation_token_with_expiry(
+                repositories=[repo_name_for_token] if repo_name_for_token else None
+            )
         if not github_token:
             raise RuntimeError(
                 f"GitHub App installation token unavailable for reviewer thread {thread_id}"
@@ -954,7 +979,13 @@ async def _ensure_reviewer_sandbox_for_thread(
         await ensure_sandbox_for_thread(
             thread_id,
             github_proxy_token=github_token,
-            github_proxy_repositories=[repo_name_for_scope] if repo_name_for_scope else None,
+            github_proxy_repositories=[marundo_scope.repository]
+            if marundo_scope is not None
+            else [repo_name_for_scope]
+            if repo_name_for_scope
+            else None,
+            marundo_repository=marundo_scope.repository if marundo_scope is not None else None,
+            marundo_role="reviewer" if marundo_scope is not None else None,
             # A reviewer sandbox holds nothing but a checkout `prepare_review_repo`
             # re-derives every run, and reviewer threads outlive their sandbox: one
             # thread per PR, re-triggered on every push. Refusing to replace an
@@ -1260,6 +1291,18 @@ class PrepareReviewerRunMiddleware(BasePrepareRunMiddleware):
             scoped_agents_md=scoped_agents_md,
             api_standards_skill=api_standards_skill,
         )
+        if app_write_mode_enabled():
+            system_prompt = (
+                f"{system_prompt}\n\n---\n\n"
+                "### Marundo read-only reviewer boundary\n\n"
+                "This reviewer has no GitHub or sandbox write capability. Record concrete, "
+                "diff-anchored advisory findings with `add_finding`/`update_finding`, rank and "
+                "deduplicate them with `list_findings`, then return the final summary through "
+                "the response channel. `publish_review`, thread reply/resolution, shell execution, "
+                "file editing, delegation, approvals, and merges are intentionally unavailable. "
+                "Do not seek another credential or API path. A trusted orchestrator may publish "
+                "the recorded advisory findings later."
+            )
         trace_context_prompt = format_pr_trace_context_prompt(pr_trace_context)
         if trace_context_prompt:
             system_prompt = f"{system_prompt}\n\n{trace_context_prompt}"
@@ -1326,6 +1369,13 @@ async def get_reviewer_agent(config: RunnableConfig) -> Pregel:
     config["configurable"] = configurable
     config.setdefault("recursion_limit", DEFAULT_RECURSION_LIMIT)
     thread_id = configurable.get("thread_id")
+    marundo_app_mode = app_write_mode_enabled()
+    if marundo_app_mode:
+        assert_broker_key_custody()
+        assert_marundo_runtime_ready(
+            source=configurable.get("source"),
+            allowed_sources=MARUNDO_REVIEWER_RUN_SOURCES,
+        )
 
     if thread_id is None or not graph_loaded_for_execution(config):
         logger.info("No thread_id or not for execution, returning reviewer agent without sandbox")
@@ -1400,19 +1450,30 @@ async def get_reviewer_agent(config: RunnableConfig) -> Pregel:
     return create_deep_agent(
         model=reviewer_model,
         system_prompt="",
-        tools=[
-            fetch_review_diff,
-            add_finding,
-            update_finding,
-            list_findings,
-            publish_review,
-            resolve_finding_thread,
-            reply_to_finding_thread,
-            web_search,
-            fetch_url,
-            http_request,
-        ],
-        subagents=[_reviewer_subagent(reviewer_subagent_model)],
+        tools=(
+            [
+                fetch_review_diff,
+                add_finding,
+                update_finding,
+                list_findings,
+                web_search,
+                fetch_url,
+            ]
+            if marundo_app_mode
+            else [
+                fetch_review_diff,
+                add_finding,
+                update_finding,
+                list_findings,
+                publish_review,
+                resolve_finding_thread,
+                reply_to_finding_thread,
+                web_search,
+                fetch_url,
+                http_request,
+            ]
+        ),
+        subagents=[] if marundo_app_mode else [_reviewer_subagent(reviewer_subagent_model)],
         backend=backend,
         middleware=cast(
             list[AgentMiddleware[Any, Any, Any]],
@@ -1425,6 +1486,11 @@ async def get_reviewer_agent(config: RunnableConfig) -> Pregel:
                 SanitizeToolInputsMiddleware(),
                 ModelCallLimitMiddleware(run_limit=MODEL_CALL_RECURSION_LIMIT, exit_behavior="end"),
                 ToolErrorMiddleware(),
+                *(
+                    [ExcludeToolsMiddleware(excluded=MARUNDO_READ_ONLY_DEEP_AGENT_TOOLS)]
+                    if marundo_app_mode
+                    else []
+                ),
                 refresh_github_proxy_before_model,
                 check_message_queue_before_model,
                 TimeoutWrapupMiddleware(),
@@ -1434,7 +1500,7 @@ async def get_reviewer_agent(config: RunnableConfig) -> Pregel:
                 RepairOrphanedToolCallsMiddleware(),
                 StableToolResultOrderMiddleware(),
                 ModelCallTimeoutMiddleware(),
-                settle_review_check_on_exit,
+                *([] if marundo_app_mode else [settle_review_check_on_exit]),
             ],
         ),
     ).with_config(config)

@@ -1,5 +1,6 @@
-"""Open a GitHub pull request attributed to the triggering user."""
+"""Open a GitHub pull request with deployment-appropriate attribution."""
 
+import asyncio
 import logging
 from typing import Any
 from urllib.parse import quote
@@ -10,6 +11,19 @@ from langgraph_sdk import get_client
 
 from ..dashboard.agent_usage import record_agent_pr_usage
 from ..dashboard.plan_store import get_plan_content
+from ..marundo.broker_client import (
+    BrokerClientError,
+    published_head,
+    upsert_pull_request,
+)
+from ..marundo.github_policy import (
+    MARUNDO_BOT_NAME,
+    app_write_mode_enabled,
+    ensure_allowed_repository,
+    ensure_managed_branch,
+    repository_full_name,
+    run_role,
+)
 from ..utils.dashboard_links import dashboard_plan_url, dashboard_thread_url
 from ..utils.github_app import get_github_app_installation_token
 from ..utils.github_comments import derive_pr_state
@@ -43,7 +57,7 @@ _REPORTED_RESPONSE_HEADERS = (
 )
 
 
-async def _resolve_pr_author_token() -> tuple[str | None, str]:
+async def _resolve_pr_author_token(owner: str, repo: str) -> tuple[str | None, str]:
     """Return ``(token, kind)`` for opening the PR.
 
     Prefers the triggering user's OAuth token (so the PR is created *as them*)
@@ -778,8 +792,70 @@ async def _open_pull_request(
     title: str,
     body: str,
     draft: bool,
+    expected_head: str = "",
 ) -> dict[str, Any]:
-    token, kind = await _resolve_pr_author_token()
+    if app_write_mode_enabled():
+        try:
+            config = get_config()
+            if run_role(config) != "implementer":
+                raise ValueError("only the implementer role may create or update pull requests")
+            repository = ensure_allowed_repository(owner, repo)
+            if repository != repository_full_name(config):
+                raise ValueError("pull request repository does not match this run")
+            if base != "main":
+                raise ValueError("Marundo agent pull requests must target main")
+            head_branch = _head_branch_for_repo(owner, head)
+            if head_branch is None:
+                raise ValueError("Marundo agent pull requests must use a same-repository branch")
+            head_branch = ensure_managed_branch(head_branch)
+            configurable = config.get("configurable")
+            if not isinstance(configurable, dict):
+                raise ValueError("Marundo pull request run metadata is unavailable")
+            run_id = configurable.get("prepare_run_id") or configurable.get("thread_id")
+            if not isinstance(run_id, str) or not run_id:
+                raise ValueError("Marundo pull request run ID is unavailable")
+            broker_head = published_head(run_id, repository, head_branch)
+            resolved_head = expected_head.strip()
+            if len(resolved_head) != 40 or any(
+                char not in "0123456789abcdef" for char in resolved_head
+            ):
+                raise ValueError("publish_branch must return the exact expected head first")
+            if broker_head != resolved_head:
+                raise ValueError("expected_head is not the publication created by this run")
+            result = await asyncio.to_thread(
+                upsert_pull_request,
+                repository,
+                head_branch,
+                resolved_head,
+                title,
+                body,
+                run_id=run_id,
+            )
+        except (BrokerClientError, RuntimeError, ValueError) as exc:
+            return _failure_payload(
+                code="marundo_broker_pr_failed",
+                owner=owner,
+                repo=repo,
+                head=head,
+                base=base,
+                token_kind="marundo-broker",
+                http_status=None,
+                reason=str(exc),
+                likely_cause="the host broker rejected an unproven branch or PR operation",
+                branch_pushed=None,
+                failed_step="broker_pr_upsert",
+            )
+        return {
+            "success": True,
+            "created": result.get("action") == "created",
+            "url": result.get("url"),
+            "number": result.get("number"),
+            "author": MARUNDO_BOT_NAME,
+            "token_kind": "marundo-broker",
+            "draft": False,
+        }
+
+    token, kind = await _resolve_pr_author_token(owner, repo)
     if not token:
         return _failure_payload(
             code="no_github_token",
@@ -903,27 +979,29 @@ async def open_pull_request(
     title: str,
     body: str,
     draft: bool = True,
+    expected_head: str = "",
 ) -> dict[str, Any]:
-    """Open a draft GitHub pull request attributed to the triggering user.
+    """Open or return a GitHub pull request using the deployment's identity policy.
 
-    Use this to OPEN a NEW pull request (instead of `gh pr create`) so the PR is
-    created as the person who triggered the run rather than open-swe[bot]. Push
-    your branch with `git push origin <branch>` BEFORE calling this.
+    In a standard upstream deployment, this preserves the triggering-user
+    attribution and expects the branch to have been pushed first. In Marundo
+    App-only mode, direct pushes are forbidden: call ``publish_branch`` first
+    and pass its exact commit as ``expected_head``. The host broker creates or
+    updates the PR as ``marundo-interactive-agent[bot]``.
 
-    For everything else — updating an existing PR, marking it ready for review,
-    commenting, reading status — keep using `gh`. If a PR already
-    exists for the branch, this returns that PR's URL without creating a
-    duplicate; switch to `gh pr edit` for updates.
+    If a PR already exists for the branch, the configured policy may return or
+    update it without creating a duplicate.
 
     Args:
         owner: Repository owner/org (e.g. "langchain-ai").
         repo: Repository name (e.g. "open-swe").
-        head: The branch with your changes (already pushed to origin).
+        head: The branch with your changes.
         base: The branch you want to merge into (e.g. "main").
         title: PR title.
         body: PR description (Markdown).
         draft: Requested draft status. The authenticated user's dashboard preference
           overrides this value for newly created PRs; existing PRs are returned unchanged.
+        expected_head: Exact SHA returned by ``publish_branch`` in Marundo App-only mode.
 
     Returns:
         On success: {"success": True, "created": bool, "url": str, "number": int,
@@ -940,4 +1018,5 @@ async def open_pull_request(
         title=title,
         body=body,
         draft=draft,
+        expected_head=expected_head,
     )

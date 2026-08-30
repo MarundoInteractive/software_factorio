@@ -181,6 +181,7 @@ async def test_refresh_schedules_bounded_stateless_retry(monkeypatch: pytest.Mon
     assert created["assistant_id"] == "scheduler"
     assert created["after_seconds"] == 30
     assert created["on_completion"] == "delete"
+    assert created["config"] == {"configurable": {"source": "schedule"}}
     assert "webhook" not in created
 
 

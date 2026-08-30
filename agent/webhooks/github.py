@@ -856,7 +856,9 @@ async def process_github_pr_comment(payload: dict[str, Any], event_type: str) ->
 
     email = await common.email_for_login(github_login) or ""
     if email:
-        github_token = await common._get_or_resolve_thread_github_token(thread_id, email)
+        github_token = await common._get_or_resolve_thread_github_token(
+            thread_id, email, repo_config
+        )
     else:
         common.logger.warning("No email mapping for GitHub user '%s', skipping", github_login)
         return
@@ -865,7 +867,7 @@ async def process_github_pr_comment(payload: dict[str, Any], event_type: str) ->
         common.logger.warning("No GitHub token for thread %s, skipping", thread_id)
         return
 
-    if comment_id:
+    if comment_id and not common.app_write_mode_enabled():
         try:
             await common.react_to_github_comment(
                 repo_config,
@@ -876,7 +878,9 @@ async def process_github_pr_comment(payload: dict[str, Any], event_type: str) ->
                 node_id=node_id,
             )
         except GitHubAuthError:
-            github_token = await common._refresh_thread_github_token_after_401(thread_id, email)
+            github_token = await common._refresh_thread_github_token_after_401(
+                thread_id, email, repo_config
+            )
             if not github_token:
                 common.logger.warning("Re-auth failed for thread %s after 401; skipping", thread_id)
                 return
@@ -898,7 +902,9 @@ async def process_github_pr_comment(payload: dict[str, Any], event_type: str) ->
             repo_config, pr_number, token=github_token
         )
     except GitHubAuthError:
-        github_token = await common._refresh_thread_github_token_after_401(thread_id, email)
+        github_token = await common._refresh_thread_github_token_after_401(
+            thread_id, email, repo_config
+        )
         if not github_token:
             common.logger.warning("Re-auth failed for thread %s after 401; skipping", thread_id)
             return
@@ -1111,12 +1117,16 @@ async def process_github_issue(payload: dict[str, Any], event_type: str) -> None
 
     thread_id = github_issue_thread_id(issue_id)
     existing_thread = await common._thread_exists(thread_id)
-    github_token = await common._get_or_resolve_thread_github_token(thread_id, email)
-    app_token = await common.get_github_app_installation_token()
+    github_token = await common._get_or_resolve_thread_github_token(thread_id, email, repo_config)
+    app_token = (
+        None
+        if common.app_write_mode_enabled()
+        else await common.get_github_app_installation_token()
+    )
     reaction_token = github_token or app_token
     comment = payload.get("comment", {})
     comment_id = comment.get("id")
-    if event_type == "issue_comment" and comment_id:
+    if event_type == "issue_comment" and comment_id and not common.app_write_mode_enabled():
         if not reaction_token:
             common.logger.warning(
                 "No GitHub token available to react to issue comment %s", comment_id
@@ -1130,7 +1140,9 @@ async def process_github_issue(payload: dict[str, Any], event_type: str) -> None
                     token=reaction_token,
                 )
             except GitHubAuthError:
-                github_token = await common._refresh_thread_github_token_after_401(thread_id, email)
+                github_token = await common._refresh_thread_github_token_after_401(
+                    thread_id, email, repo_config
+                )
                 reaction_token = github_token or app_token
                 reacted = False
                 if reaction_token:
@@ -1165,7 +1177,9 @@ async def process_github_issue(payload: dict[str, Any], event_type: str) -> None
                 repo_config, issue_number, token=github_token or app_token
             )
         except GitHubAuthError:
-            github_token = await common._refresh_thread_github_token_after_401(thread_id, email)
+            github_token = await common._refresh_thread_github_token_after_401(
+                thread_id, email, repo_config
+            )
             comments = await common.fetch_issue_comments(
                 repo_config, issue_number, token=github_token or app_token
             )

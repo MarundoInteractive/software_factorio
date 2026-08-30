@@ -163,6 +163,45 @@ class TestConfigureGithubProxy:
         assert proxy_config["rules"][0] == custom_rule
         assert [rule["name"] for rule in proxy_config["rules"][1:]] == ["github-api", "github"]
 
+    @pytest.mark.parametrize("match_host", ["api.github.com", "example.com", "*"])
+    async def test_marundo_rejects_all_custom_rules(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        match_host: str,
+    ) -> None:
+        monkeypatch.setenv("MARUNDO_GITHUB_WRITE_MODE", "app")
+        monkeypatch.setenv("LANGSMITH_API_KEY", "ls-api-key")
+        custom_rule = {"name": "shadow-github", "match_hosts": [match_host]}
+
+        with pytest.raises(ValueError, match="custom proxy rules are not allowed"):
+            await _configure_github_proxy(
+                "sandbox-abc123",
+                "token",
+                base_proxy_config={"rules": [custom_rule]},
+            )
+
+    async def test_marundo_does_not_expose_stagehand_model_credentials(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("MARUNDO_GITHUB_WRITE_MODE", "app")
+        monkeypatch.setenv("LANGSMITH_API_KEY", "ls-api-key")
+        monkeypatch.setenv("STAGEHAND_MODEL", "anthropic/claude-sonnet-4-5")
+        monkeypatch.setenv("STAGEHAND_MODEL_API_KEY", "must-not-reach-sandbox")
+
+        with patch("agent.integrations.langsmith.httpx.AsyncClient") as mock_client_cls:
+            mock_client = MagicMock()
+            mock_response = MagicMock()
+            mock_response.raise_for_status = MagicMock()
+            mock_client.patch = AsyncMock(return_value=mock_response)
+            _mock_async_client(mock_client_cls, mock_client)
+
+            await _configure_github_proxy("sandbox-abc123", "token")
+
+        rules = mock_client.patch.call_args.kwargs["json"]["proxy_config"]["rules"]
+        assert [rule["name"] for rule in rules] == ["github-api", "github"]
+        assert "must-not-reach-sandbox" not in repr(rules)
+
     async def test_sends_to_correct_url(self) -> None:
         """Verify the PATCH hits the right endpoint."""
         with (

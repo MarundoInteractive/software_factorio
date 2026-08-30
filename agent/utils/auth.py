@@ -13,6 +13,13 @@ from langgraph.config import get_config
 from langgraph.graph.state import RunnableConfig
 from langgraph_sdk import get_client
 
+from ..marundo.broker_client import request_read_token
+from ..marundo.github_policy import (
+    app_write_mode_enabled,
+    assert_broker_key_custody,
+    installation_token_scope,
+    run_role,
+)
 from .github_app import get_github_app_installation_token_with_expiry
 from .github_token import (
     cache_github_token_for_thread,
@@ -470,6 +477,26 @@ async def _resolve_bot_installation_token(thread_id: str) -> tuple[str, str | No
     )
 
 
+async def _resolve_marundo_installation_token(
+    config: Mapping[str, Any] | RunnableConfig, thread_id: str
+) -> tuple[str, str | None]:
+    """Resolve one repository- and role-scoped Marundo App token."""
+    assert_broker_key_custody()
+    scope = installation_token_scope(config)
+    bot_token, expires_at = await asyncio.to_thread(
+        request_read_token,
+        scope.repository,
+        run_role(config),
+    )
+    logger.info(
+        "Using a broker-issued repository- and role-scoped read token for thread %s",
+        thread_id,
+    )
+    return _cache_resolved_github_token(
+        thread_id, bot_token, expires_at=expires_at, is_bot_token=True
+    )
+
+
 async def resolve_github_token(
     config: Mapping[str, Any] | RunnableConfig, thread_id: str
 ) -> tuple[str, str | None]:
@@ -494,6 +521,12 @@ async def resolve_github_token(
     if not source:
         logger.error("Missing source for thread %s; cannot route auth failure responses", thread_id)
         raise RuntimeError(f"GitHub auth failed for thread {thread_id}: missing source")
+
+    # Marundo deployments never borrow the triggering human's OAuth credential
+    # for agent operations. The assigned role and repository determine the
+    # installation token's complete capability set.
+    if app_write_mode_enabled():
+        return await _resolve_marundo_installation_token(config, thread_id)
 
     github_login = configurable.get("github_login")
 
